@@ -28,6 +28,7 @@ async function vistaNormas() {
     <h2>Normas</h2>
     <p class="nota">Cada norma se carga desde la API de legislación consolidada del BOE con todas sus redacciones.
     Si el navegador no puede conectar con el BOE, abre el enlace, guarda la página como XML e impórtala.</p>
+    <p><button id="cargar-todas">Cargar todas las normas sin cargar</button></p>
     <table class="tabla">
       <thead><tr><th>Norma</th><th>Identificador BOE</th><th>Estado</th><th></th></tr></thead>
       <tbody>${normas.map(n => `
@@ -45,6 +46,26 @@ async function vistaNormas() {
         </tr>`).join('')}
       </tbody>
     </table>`;
+
+  $('#cargar-todas').addEventListener('click', async () => {
+    const filas = [...principal().querySelectorAll('tr[data-id]')]
+      .map(tr => ({ id: Number(tr.dataset.id), boeId: tr.querySelector('.boe-id').value.trim(), cargada: normas.find(n => n.id === Number(tr.dataset.id)).cargada_en }))
+      .filter(f => !f.cargada && f.boeId);
+    if (!filas.length) return aviso('Todas las normas están ya cargadas.', 'ok');
+    const resultados = [];
+    for (const [i, f] of filas.entries()) {
+      const norma = normas.find(n => n.id === f.id);
+      aviso(`Cargando ${i + 1} de ${filas.length}: ${norma.cita_corta}…`);
+      try {
+        const inf = await cargarNorma(db, f.id, parsearXmlBoe(await descargarNorma(f.boeId)), f.boeId);
+        resultados.push(`${norma.cita_corta}: ${inf.bloquesNuevos} bloques${inf.sinLocalizar.length ? ' (sin localizar: ' + inf.sinLocalizar.join(', ') + ')' : ''}`);
+      } catch (e) {
+        resultados.push(`${norma.cita_corta}: ERROR, ${e.message}`);
+      }
+    }
+    await vistaNormas();
+    aviso(resultados.join(' · '), resultados.some(r => r.includes('ERROR') || r.includes('sin localizar')) ? 'alerta' : 'ok');
+  });
 
   for (const tr of principal().querySelectorAll('tr[data-id]')) {
     const id = Number(tr.dataset.id);
