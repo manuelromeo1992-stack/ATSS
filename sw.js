@@ -1,9 +1,9 @@
 // Service worker: guarda la app y SQLite para que funcione sin conexión.
 // Al publicar una versión nueva, cambia VERSION para renovar la caché.
-const VERSION = 'atss-v5';
+const VERSION = 'atss-v6';
 const APP = [
   './', './index.html', './css/app.css', './manifest.webmanifest', './icono.svg',
-  './js/app.js', './js/db.js', './js/db.worker.js', './js/config.js', './js/boe.js', './js/cargar-norma.js',
+  './js/app.js', './js/db.js', './js/db.worker.js', './js/config.js', './js/boe.js', './js/cargar-norma.js', './js/proponer.js', './js/copia.js',
   './sql/schema.sql', './sql/seed_catalogo.sql',
 ];
 

@@ -36,6 +36,9 @@ const acciones = {
     db.exec(sql);
     return true;
   },
+  cambios() {
+    return Number(db.selectValue('SELECT total_changes()'));
+  },
   exportar() {
     return sqlite3.capi.sqlite3_js_db_export(db);
   },

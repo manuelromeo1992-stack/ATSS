@@ -35,6 +35,7 @@ export class BaseDatos {
   run(sql, bind = []) { return this.llamar('run', { sql, bind }); }
   script(sql) { return this.llamar('script', { sql }); }
   exportar() { return this.llamar('exportar'); }
+  cambios() { return this.llamar('cambios'); }
   importar(bytes) { return this.llamar('importar', { bytes }, [bytes]); }
 
   // Crea el esquema y carga el catálogo la primera vez.

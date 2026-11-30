@@ -3,6 +3,8 @@
 import { BaseDatos } from './db.js';
 import { BOE_ID_SUGERIDO, ErrorAccesoBOE, descargarNorma, parsearXmlBoe, urlNorma, citaDeNormaBoe } from './boe.js';
 import { cargarNorma } from './cargar-norma.js';
+import { calcularPropuestas } from './proponer.js';
+import * as copia from './copia.js';
 
 const db = new BaseDatos();
 const $ = (sel) => document.querySelector(sel);
@@ -191,6 +193,7 @@ async function vistaCatalogo(filtro = 'borrador') {
   principal().innerHTML = `
     <h2>Catálogo de medidas</h2>
     <p class="nota">${resumen.map(r => `${esc(r.estado)}: ${r.n}`).join(' · ')}</p>
+    <p><button id="ver-propuestas" class="principal">Revisar citas propuestas automáticamente</button></p>
     <p>${filtros.map(f => `<button class="filtro ${f === filtro ? 'activo' : ''}" data-f="${f}">${f}</button>`).join(' ')}</p>
     <div id="panel-cita" hidden></div>
     <ul class="lista-medidas">${medidas.map(m => `
@@ -209,6 +212,7 @@ async function vistaCatalogo(filtro = 'borrador') {
       </li>`).join('')}
     </ul>`;
 
+  $('#ver-propuestas').addEventListener('click', () => vistaPropuestas());
   principal().querySelectorAll('.filtro').forEach(b => b.addEventListener('click', () => vistaCatalogo(b.dataset.f)));
   principal().querySelectorAll('.verificar').forEach(b => b.addEventListener('click', () => panelCita(Number(b.dataset.fuente), Number(b.dataset.bloque), filtro)));
   principal().querySelectorAll('.concretar').forEach(b => b.addEventListener('click', () => panelConcretar(Number(b.dataset.fuente), Number(b.dataset.bloque), filtro)));
@@ -218,6 +222,76 @@ async function vistaCatalogo(filtro = 'borrador') {
       await db.run("UPDATE medida SET estado = 'activa', modificada_en = datetime('now') WHERE id = ?", [id]);
       aviso('Medida activada.', 'ok');
       await vistaCatalogo(filtro);
+    } catch (e) { aviso(e.message, 'error'); }
+  }));
+}
+
+// Revisión de citas propuestas: una medida por tarjeta, aceptar y activar con un clic.
+async function vistaPropuestas() {
+  aviso('Buscando en el texto de las normas la cita de cada medida…');
+  const propuestas = await calcularPropuestas(db);
+  aviso('');
+  const porMedida = new Map();
+  for (const p of propuestas) porMedida.set(p.medidaId, [...(porMedida.get(p.medidaId) || []), p]);
+  const ids = [...porMedida.keys()];
+  if (!ids.length) {
+    principal().innerHTML = '<p><a href="#" id="volver">← Catálogo</a></p><p>No quedan citas por proponer.</p>';
+    $('#volver').onclick = (e) => { e.preventDefault(); vistaCatalogo(); };
+    return;
+  }
+  const medidas = await db.all(`SELECT id, codigo, texto FROM medida WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY codigo`, ids);
+  const pendientesSinPropuesta = await db.all(`SELECT DISTINCT f.medida_id FROM fuente_medida f JOIN medida m ON m.id = f.medida_id
+    WHERE f.verificada = 0 AND f.criterio_autor = 0 AND m.estado IN ('borrador','revisar')`);
+  const bloques = new Map((await db.all(`SELECT b.id, b.cita_corta, b.codigo, b.titulo, b.modificada_por, b.modificada_por_cita, n.cita_corta AS norma
+    FROM bloque_norma b JOIN norma n ON n.id = b.norma_id WHERE b.id IN (${propuestas.map(() => '?').join(',')})`, propuestas.map(p => p.bloqueId))).map(b => [b.id, b]));
+  const nombreBloque = (b) => `${b.cita_corta || b.codigo} ${b.norma}${b.modificada_por ? ` (redacción dada por ${b.modificada_por_cita || b.modificada_por})` : ''}`;
+  principal().innerHTML = `
+    <p><a href="#" id="volver">← Catálogo</a></p>
+    <h2>Citas propuestas</h2>
+    <p class="nota">${medidas.length} medidas con propuesta. Comprueba que el fragmento sostiene la medida y pulsa «Aceptar y activar».
+    Si no encaja, «Elegir otra» abre el texto completo para que selecciones tú la cita.
+    ${pendientesSinPropuesta.length > medidas.length ? `Hay ${pendientesSinPropuesta.length - medidas.length} medidas sin propuesta: revísalas desde el catálogo.` : ''}</p>
+    <div id="panel-cita" hidden></div>
+    <ul class="lista-medidas">${medidas.map(m => `
+      <li data-medida="${m.id}">
+        <div><b>${esc(m.codigo)}</b></div>
+        <div class="texto-medida">${esc(m.texto)}</div>
+        ${porMedida.get(m.id).map(p => { const b = bloques.get(p.bloqueId); return `
+          <div class="propuesta" data-fuente="${p.fuenteId}" data-bloque="${p.bloqueId}">
+            <div class="nota">${esc(nombreBloque(b))}${b.titulo ? ' · ' + esc(b.titulo) : ''}</div>
+            <div class="cita-propuesta">«${esc(p.cita)}»</div>
+            <button class="elegir-otra">Elegir otra</button>
+          </div>`; }).join('')}
+        <p><button class="aceptar principal">Aceptar y activar</button></p>
+      </li>`).join('')}
+    </ul>`;
+  $('#volver').onclick = (e) => { e.preventDefault(); vistaCatalogo(); };
+  const porFuente = new Map(propuestas.map(p => [p.fuenteId, p]));
+  principal().querySelectorAll('.elegir-otra').forEach(b => b.addEventListener('click', () => {
+    const div = b.closest('.propuesta');
+    panelCita(Number(div.dataset.fuente), Number(div.dataset.bloque), 'propuestas');
+  }));
+  principal().querySelectorAll('.aceptar').forEach(b => b.addEventListener('click', async () => {
+    const li = b.closest('li[data-medida]');
+    const medidaId = Number(li.dataset.medida);
+    try {
+      for (const div of li.querySelectorAll('.propuesta')) {
+        const p = porFuente.get(Number(div.dataset.fuente));
+        await db.run('UPDATE fuente_medida SET bloque_norma_id = ?, cita_literal = ?, verificada = 1 WHERE id = ?', [p.bloqueId, p.cita, p.fuenteId]);
+      }
+      const faltan = await db.all(`SELECT b.cita_corta, b.codigo, n.cita_corta AS norma FROM fuente_medida f
+        JOIN bloque_norma b ON b.id = f.bloque_norma_id JOIN norma n ON n.id = b.norma_id
+        WHERE f.medida_id = ? AND f.verificada = 0 AND f.criterio_autor = 0`, [medidaId]);
+      if (faltan.length) {
+        li.querySelectorAll('.propuesta').forEach(d => d.remove());
+        b.remove();
+        li.insertAdjacentHTML('beforeend', `<p class="alerta">Citas aceptadas. Para activarla falta la cita de: ${faltan.map(f => esc((f.cita_corta || f.codigo) + ' ' + f.norma)).join(', ')} (desde el catálogo).</p>`);
+        aviso('Citas aceptadas; la medida sigue en borrador porque le falta alguna cita.', 'alerta');
+        return;
+      }
+      await db.run("UPDATE medida SET estado = 'activa', modificada_en = datetime('now') WHERE id = ?", [medidaId]);
+      li.remove();
+      aviso('Medida activada.', 'ok');
     } catch (e) { aviso(e.message, 'error'); }
   }));
 }
@@ -242,7 +316,7 @@ async function panelCita(fuenteId, bloqueId, filtro) {
     try {
       await db.run('UPDATE fuente_medida SET cita_literal = ?, verificada = 1 WHERE id = ?', [cita, fuenteId]);
       aviso('Cita verificada.', 'ok');
-      await vistaCatalogo(filtro);
+      await (filtro === 'propuestas' ? vistaPropuestas() : vistaCatalogo(filtro));
     } catch (e) { aviso(e.message, 'error'); }
   };
 }
@@ -269,13 +343,30 @@ async function panelConcretar(fuenteId, bloqueId, filtro) {
 // ------------------------------------------------------------------ Copia de seguridad
 
 async function vistaCopia() {
+  const est = await copia.estado();
+  const carpeta = await copia.carpetaGuardada();
   principal().innerHTML = `
     <h2>Copia de seguridad</h2>
-    <p>Los datos viven dentro de este navegador. Si se borran los datos de navegación, solo queda la copia.
-    Guárdala en tu carpeta de OneDrive.</p>
+    <p>Los datos viven dentro de este navegador. Si se borran los datos de navegación, solo queda la copia.</p>
+    <h3>Copia automática</h3>
+    ${est === 'no-soportado' ? '<p class="alerta">Este navegador no permite elegir una carpeta. Usa Edge o Chrome en el ordenador.</p>' : `
+    <p>La app guarda una copia diaria en la carpeta que elijas (elige una de OneDrive) al abrirse y cada vez que haya cambios.
+    Conserva las 14 últimas.</p>
+    <p>${carpeta ? `Carpeta: <b>${esc(carpeta.name)}</b> · ` : ''}<button id="elegir-carpeta">${carpeta ? 'Cambiar carpeta' : 'Elegir carpeta'}</button>
+    ${carpeta ? '<button id="copiar-ahora">Hacer copia ahora</button>' : ''}</p>`}
+    <h3>Manual</h3>
     <p><button id="exportar">Descargar copia</button></p>
     <p><label class="boton">Restaurar una copia<input type="file" id="restaurar" accept=".sqlite3,.db" hidden></label>
     <span class="nota">Sustituye todos los datos actuales.</span></p>`;
+  $('#elegir-carpeta')?.addEventListener('click', async () => {
+    try { await copia.elegirCarpeta(); const n = await copiaAutomatica({ forzar: true }); aviso(n ? `Copia automática activada: ${n}` : 'Carpeta guardada.', 'ok'); await vistaCopia(); }
+    catch (e) { if (e.name !== 'AbortError') aviso(e.message, 'error'); }
+  });
+  $('#copiar-ahora')?.addEventListener('click', async () => {
+    if ((await copia.estado()) !== 'granted' && (await copia.pedirPermiso()) !== 'granted') return aviso('Sin permiso para escribir en la carpeta.', 'alerta');
+    const n = await copiaAutomatica({ forzar: true });
+    aviso(n ? `Copia guardada: ${n}` : 'No se ha podido guardar la copia.', n ? 'ok' : 'error');
+  });
   $('#exportar').onclick = async () => {
     const bytes = await db.exportar();
     const a = document.createElement('a');
@@ -284,6 +375,7 @@ async function vistaCopia() {
     a.click();
     URL.revokeObjectURL(a.href);
     localStorage.setItem('atss-ultima-copia', new Date().toISOString());
+    await pintarEstadoCopia();
     aviso('Copia descargada.', 'ok');
   };
   $('#restaurar').onchange = async (e) => {
@@ -291,6 +383,43 @@ async function vistaCopia() {
     if (!f || !confirm('Se sustituirán todos los datos actuales por los de la copia. ¿Continuar?')) return;
     try { await db.importar(await f.arrayBuffer()); aviso('Copia restaurada.', 'ok'); } catch (err) { aviso(err.message, 'error'); }
   };
+}
+
+// ------------------------------------------------------------------ Copia automática
+
+let cambiosEnUltimaCopia = -1;
+
+async function copiaAutomatica({ forzar = false } = {}) {
+  try {
+    if ((await copia.estado()) !== 'granted') return null;
+    const cambios = await db.cambios();
+    const ultima = localStorage.getItem('atss-ultima-copia') || '';
+    const hoy = new Date().toISOString().slice(0, 10);
+    if (!forzar && cambios === cambiosEnUltimaCopia && ultima.startsWith(hoy)) return null;
+    const nombre = await copia.guardarCopia(await db.exportar());
+    if (nombre) cambiosEnUltimaCopia = cambios;
+    await pintarEstadoCopia();
+    return nombre;
+  } catch (e) {
+    console.warn('Copia automática', e);
+    return null;
+  }
+}
+
+async function pintarEstadoCopia() {
+  const el = $('#estado-copia');
+  const est = await copia.estado();
+  const ultima = localStorage.getItem('atss-ultima-copia');
+  const hace = ultima ? `última copia ${ultima.slice(0, 16).replace('T', ' ')}` : 'sin copias';
+  if (est === 'granted') el.innerHTML = `Copia automática activa · ${esc(hace)}`;
+  else if (est === 'prompt') el.innerHTML = `Copia automática en pausa · <button id="reanudar-copia">Reanudar</button>`;
+  else if (est === 'sin-carpeta') el.innerHTML = `Copia automática sin configurar · <a href="#copia">configurar</a>`;
+  else if (est === 'denied') el.innerHTML = 'Copia automática bloqueada por el navegador · <a href="#copia">revisar</a>';
+  else el.innerHTML = `Este navegador no permite copia automática · ${esc(hace)}`;
+  $('#reanudar-copia')?.addEventListener('click', async () => {
+    if ((await copia.pedirPermiso()) === 'granted') { await copiaAutomatica({ forzar: true }); }
+    await pintarEstadoCopia();
+  });
 }
 
 // ------------------------------------------------------------------ Arranque
@@ -310,9 +439,11 @@ async function arrancar() {
     const estado = await db.prepararEsquema();
     $('#estado').textContent = `SQLite ${info.version} · ${info.persistente ? 'datos guardados en este navegador' : 'SIN almacenamiento persistente: los cambios se perderán'}${estado === 'creada' ? ' · base de datos creada' : estado === 'actualizada' ? ' · base de datos actualizada: pulsa «Cargar o actualizar todas las normas»' : ''}`;
     if (!info.persistente) $('#estado').classList.add('error');
-    const ultima = localStorage.getItem('atss-ultima-copia');
-    if (!ultima || Date.now() - Date.parse(ultima) > 86400000) $('#estado').textContent += ' · haz copia de seguridad';
     if (navigator.storage?.persist) navigator.storage.persist();
+    await pintarEstadoCopia();
+    await copiaAutomatica();
+    setInterval(() => copiaAutomatica(), 10 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') copiaAutomatica(); });
     window.addEventListener('hashchange', navegar);
     await navegar();
   } catch (e) {

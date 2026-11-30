@@ -47,3 +47,10 @@ input { font: inherit; padding: 4px 6px; border: 1px solid var(--linea); border-
 .fuentes { margin: 6px 0; padding-left: 18px; font-size: .9rem; }
 .cita { font-style: italic; color: var(--suave); }
 #panel-cita { background: #fff; border: 2px solid var(--acento); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px; }
+.propuesta { border-left: 3px solid var(--acento); padding: 6px 10px; margin: 8px 0; background: #fbfbfc; }
+.cita-propuesta { margin: 4px 0 6px; line-height: 1.45; }
+.texto-medida { margin: 4px 0; }
+button.principal { background: var(--acento); color: #fff; }
+button.principal:hover { background: #2c4f7c; }
+header button { font-size: .8rem; padding: 2px 8px; }
+header a { color: #fff; }
