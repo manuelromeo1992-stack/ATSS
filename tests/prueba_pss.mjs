@@ -74,5 +74,20 @@ const partidas = construirLineas([
 ], 1).map(l => l.texto);
 esperar(partidas[0] === 'Operarios y Oficios' && partidas[1] === 'Recurso Preventivo', 'une trozos de palabra: ' + JSON.stringify(partidas));
 
+// Segunda ronda con el mismo PSS: cabeceras de tabla repetidas y subtítulos genéricos.
+const ronda2 = [
+  pagina(1, [['2.3 Riesgos generales', 10], ['Riesgos Previsibles Medidas Preventivas', 10, true], ['Caída a distinto nivel: señalizar la zona.', 10]]),
+  pagina(2, [['Riesgos Previsibles Medidas Preventivas', 10, true], ['Caída de objetos: evitar trabajos superpuestos.', 10],
+    ['2.5 Riesgos específicos y medidas de prevención', 10], ['Excavación', 10, true], ['Se entibará la excavación según el terreno.', 10], ['Medidas preventivas', 10, true], ['No acopiar junto al borde.', 10]]),
+  pagina(3, [['2.6.4 Herramienta manual/eléctricas', 10], ['Medidas Preventivas', 10, true], ['Usar herramientas con doble aislamiento.', 10],
+    ['2.10 Medicina preventiva y primeros auxilios', 10], ['EMPRESA MUTUA TELÉFONO HORARIO', 10, true], ['Mutua de prueba 900 000 000', 10]]),
+];
+const r2b = analizarDocumento(ronda2).apartados;
+esperar(JSON.stringify(r2b.map(a => a.titulo)) === JSON.stringify(['Riesgos generales', 'Riesgos específicos y medidas de prevención', 'Excavación', 'Herramienta manual/eléctricas', 'Medicina preventiva y primeros auxilios']), 'ronda 2: ' + JSON.stringify(r2b.map(a => a.titulo)));
+const exc = r2b.find(a => a.titulo === 'Excavación');
+esperar(exc && exc.codigo === '2.5' && exc.subapartado && exc.texto.includes('No acopiar junto al borde'), 'Excavación hereda 2.5 e incluye sus medidas preventivas');
+esperar(r2b.find(a => a.codigo === '2.6.4')?.texto.includes('doble aislamiento'), '2.6.4 conserva su contenido');
+esperar(r2b.find(a => a.codigo === '2.3')?.texto.includes('trabajos superpuestos'), 'la tabla de riesgos queda dentro de 2.3');
+
 console.log(fallos.length ? 'FALLOS:\n- ' + fallos.join('\n- ') : 'Análisis de PSS: todo correcto');
 process.exit(fallos.length ? 1 : 0);

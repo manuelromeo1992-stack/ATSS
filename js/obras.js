@@ -111,7 +111,7 @@ export function crearVistasObras({ db, $, esc, aviso, principal }) {
   function pintarDiagnostico(obraId, paginas, datos, excluir) {
     const r = analizarDocumento(paginas, { excluir });
     const caja = $('#diagnostico');
-    const lista = r.apartados.map(a => `${a.codigo || '·'}  ${a.titulo}  (pág. ${a.pagina_inicio}${a.pagina_fin !== a.pagina_inicio ? '-' + a.pagina_fin : ''}, ${a.texto.length} caracteres)`).join('\n');
+    const lista = r.apartados.map(a => `${a.subapartado ? `    ${a.codigo} › ` : (a.codigo || '·') + '  '}${a.titulo}  (pág. ${a.pagina_inicio}${a.pagina_fin !== a.pagina_inicio ? '-' + a.pagina_fin : ''}, ${a.texto.length} caracteres)`).join('\n');
     const sinOcr = r.escaneadas.filter(n => !paginas.find(p => p.numero === n).lineas.length);
     caja.innerHTML = `
       <div class="panel">

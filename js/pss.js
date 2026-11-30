@@ -123,6 +123,11 @@ export function revisarDatosPersonales(lineas) {
   return { sospechosa, motivos };
 }
 
+// Subtítulos genéricos: forman parte del apartado en el que están, no son apartados propios.
+const GENERICOS = /^(medidas (preventivas|de prevenci[oó]n)( espec[ií]ficas| generales)?|recomendaciones( generales)?|normas( generales| de seguridad)?|riesgos( previsibles| asociados)?|epis?( obligatorios)?|equipos de protecci[oó]n( individual)?|protecciones (colectivas|individuales|personales)|observaciones|procedimiento|descripci[oó]n|durante la ejecuci[oó]n del trabajo)$/i;
+// Cabeceras de columnas de tablas.
+const COLUMNAS = /\b(TEL[EÉ]FONO|HORARIO|DIRECCI[OÓ]N|UNIDADES|UDAD|CANTIDAD|FRECUENCIA|CONCEPTO|PROBABILIDAD|CONSECUENCIA)\b/i;
+
 // Analiza el documento completo.
 // paginas: [{ numero, lineas: [...] , escaneada }]
 // Devuelve { apartados, indice: [números de página de índice], personales: [{ pagina, motivos }], escaneadas: [...] }
@@ -134,10 +139,20 @@ export function analizarDocumento(paginasEntrada, { excluir = new Set() } = {}) 
   const util = paginas.filter(p => !indice.includes(p.numero) && !excluir.has(p.numero));
   const tamCuerpo = mediana(util.flatMap(p => p.lineas.map(l => l.tam)).filter(Boolean)) || 10;
 
+  // Primera pasada: los rótulos sin número que se repiten son cabeceras de tabla o de página.
+  const repeticiones = new Map();
+  for (const p of util) for (const l of p.lineas) {
+    const t = esTitulo(l, tamCuerpo);
+    if (t && !t.codigo) { const k = normalizar(t.titulo); repeticiones.set(k, (repeticiones.get(k) || 0) + 1); }
+  }
+  const rotuloValido = (t) => repeticiones.get(normalizar(t.titulo)) < 2 && !GENERICOS.test(t.titulo.trim()) && !COLUMNAS.test(t.titulo);
+
   const apartados = [];
   let ultimoPrimerNivel = 0;
+  let ultimoNumerado = null;
   const aceptar = (t) => {
-    if (!t.codigo || t.niveles !== 1) {
+    if (!t.codigo) return rotuloValido(t);
+    if (t.niveles !== 1) {
       if (t.codigo && t.niveles > 1) ultimoPrimerNivel = Math.max(ultimoPrimerNivel, Number(t.codigo.split('.')[0]));
       return true;
     }
@@ -155,7 +170,10 @@ export function analizarDocumento(paginasEntrada, { excluir = new Set() } = {}) 
       const t = esTitulo(l, tamCuerpo);
       if (t && aceptar(t)) {
         if (actual.lineas.length || actual.codigo) apartados.push(actual);
-        actual = { ...t, pagina_inicio: p.numero, pagina_fin: p.numero, lineas: [] };
+        // Una actividad sin número hereda el número del apartado en el que está (2.5 › Excavación).
+        if (t.codigo && /^\d/.test(t.codigo)) ultimoNumerado = t.codigo;
+        const codigo = t.codigo || ultimoNumerado;
+        actual = { ...t, codigo, subapartado: !t.codigo && !!ultimoNumerado, pagina_inicio: p.numero, pagina_fin: p.numero, lineas: [] };
       } else {
         actual.lineas.push(l.texto);
         actual.pagina_fin = p.numero;
@@ -165,7 +183,7 @@ export function analizarDocumento(paginasEntrada, { excluir = new Set() } = {}) 
   apartados.push(actual);
   // Une líneas partidas a mitad de frase; cada párrafo queda en su línea.
   const res = apartados
-    .map(a => ({ codigo: a.codigo, titulo: a.titulo, pagina_inicio: a.pagina_inicio, pagina_fin: a.pagina_fin, texto: unirParrafos(a.lineas) }))
+    .map(a => ({ codigo: a.codigo, titulo: a.titulo, subapartado: !!a.subapartado, pagina_inicio: a.pagina_inicio, pagina_fin: a.pagina_fin, texto: unirParrafos(a.lineas) }))
     .filter(a => a.texto || a.codigo);
   return { apartados: res, indice, personales, escaneadas, paginas: paginas.length };
 }
