@@ -49,6 +49,7 @@ async function guardarVersion(db, normaId, { codigo, citaCorta, titulo, boeBloqu
     await db.run('UPDATE bloque_norma SET texto = ?, vigente_desde = ?, boe_bloque_id = ?, titulo = coalesce(titulo, ?) WHERE id = ?',
       [texto, desde, boeBloqueId, titulo, stub.id]);
     informe.bloquesNuevos++;
+    informe.insertados.add(stub.id);
     return stub.id;
   }
   const { lastInsertRowid } = await db.run(
@@ -56,13 +57,15 @@ async function guardarVersion(db, normaId, { codigo, citaCorta, titulo, boeBloqu
     [normaId, codigo, citaCorta, titulo, boeBloqueId, texto, desde, hasta]);
   const nuevoId = Number(lastInsertRowid);
   informe.bloquesNuevos++;
+  informe.insertados.add(nuevoId);
   if (!hasta) {
     // Nueva redacción vigente: la anterior deja de estarlo y sus fuentes pasan a la nueva.
     const anterior = filas.filter(f => f.texto !== null && f.vigente_desde < desde).pop();
     if (anterior) {
       if (!anterior.vigente_hasta) await db.run('UPDATE bloque_norma SET vigente_hasta = ? WHERE id = ?', [desde, anterior.id]);
       await reapuntarFuentes(db, anterior.id, nuevoId, texto, informe);
-      informe.redaccionesNuevas.push(codigo);
+      // Solo es una redacción nueva si la anterior ya estaba guardada antes de esta carga.
+      if (!informe.insertados.has(anterior.id)) informe.redaccionesNuevas.push(codigo);
     }
   }
   return nuevoId;
@@ -70,7 +73,7 @@ async function guardarVersion(db, normaId, { codigo, citaCorta, titulo, boeBloqu
 
 export async function cargarNorma(db, normaId, parsed, boeId) {
   await comprobarNorma(db, normaId, parsed);
-  const informe = { bloquesNuevos: 0, redaccionesNuevas: [], subapartados: [], sinLocalizar: [], medidasARevisar: new Set() };
+  const informe = { insertados: new Set(), bloquesNuevos: 0, redaccionesNuevas: [], subapartados: [], sinLocalizar: [], medidasARevisar: new Set() };
   const textosPorCodigo = new Map(); // codigo -> [{desde, hasta, parrafos}]
 
   await db.run('BEGIN');
@@ -118,5 +121,6 @@ export async function cargarNorma(db, normaId, parsed, boeId) {
     throw e;
   }
   informe.medidasARevisar = informe.medidasARevisar.size;
+  delete informe.insertados;
   return informe;
 }

@@ -66,6 +66,14 @@ v2.idNorma = 'BOE-A-2030-1'; v2.fechaPublicacion = '2030-01-10'; v2.fechaVigenci
 v2.parrafos = v2.parrafos.map(p => p.texto.startsWith('a) Las plataformas') ? { ...p, texto: 'a) Redacción nueva sin la frase anterior.' } : p);
 an4.versiones.push(v2);
 const inf2 = await cargarNorma(db, rd1627, nuevo, 'BOE-A-1997-22614');
+esperar(inf2.redaccionesNuevas.includes('anexo IV'), 'informa de la redacción nueva del anexo IV');
+
+// 6. Primera carga de una norma que ya trae dos redacciones: no es una 'redacción nueva'.
+const s2 = new DatabaseSync(':memory:');
+const db2 = { all: async (q, b = []) => s2.prepare(q).all(...b).map(r => ({ ...r })), run: async (q, b = []) => { const r = s2.prepare(q).run(...b); return { lastInsertRowid: Number(r.lastInsertRowid) }; } };
+s2.exec(leer('sql/schema.sql')); s2.exec(leer('sql/seed_catalogo.sql'));
+const inf3 = await cargarNorma(db2, rd1627, nuevo, 'BOE-A-1997-22614');
+esperar(inf3.redaccionesNuevas.length === 0, 'primera carga sin falsas redacciones nuevas: ' + inf3.redaccionesNuevas);
 const m1 = await uno("SELECT estado FROM medida WHERE codigo = 'MED-ALT-001'");
 const m4 = await uno("SELECT estado FROM medida WHERE codigo = 'MED-ALT-004'");
 esperar(m1.estado === 'revisar', 'C.3 cambia: MED-ALT-001 pasa a revisar (' + m1.estado + ')');
