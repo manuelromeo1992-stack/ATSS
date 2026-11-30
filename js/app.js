@@ -1,7 +1,7 @@
 // ATSS personal · modo oficina: normas, catálogo y copia de seguridad.
 
 import { BaseDatos } from './db.js';
-import { BOE_ID_SUGERIDO, ErrorAccesoBOE, descargarNorma, parsearXmlBoe, urlNorma } from './boe.js';
+import { BOE_ID_SUGERIDO, ErrorAccesoBOE, descargarNorma, parsearXmlBoe, urlNorma, citaDeNormaBoe } from './boe.js';
 import { cargarNorma } from './cargar-norma.js';
 
 const db = new BaseDatos();
@@ -17,6 +17,20 @@ function aviso(texto, tipo = 'info') {
 }
 
 // ------------------------------------------------------------------ Normas
+
+const enlaceBoe = (id) => `https://www.boe.es/buscar/doc.php?id=${encodeURIComponent(id)}`;
+const modificadora = (cod, cita) => cita ? esc(cita) : `<a href="${enlaceBoe(cod)}" target="_blank" rel="noopener">${esc(cod)}</a>`;
+
+// Pone nombre a las normas modificadoras que el análisis del BOE no identificó.
+async function completarModificadoras() {
+  const pendientes = await db.all('SELECT DISTINCT modificada_por AS id FROM bloque_norma WHERE modificada_por IS NOT NULL AND modificada_por_cita IS NULL');
+  let resueltas = 0;
+  for (const { id } of pendientes) {
+    const cita = await citaDeNormaBoe(id);
+    if (cita) { await db.run('UPDATE bloque_norma SET modificada_por_cita = ? WHERE modificada_por = ?', [cita, id]); resueltas++; }
+  }
+  return { resueltas, total: pendientes.length };
+}
 
 async function vistaNormas() {
   const normas = await db.all(`
@@ -69,6 +83,9 @@ async function vistaNormas() {
         resultados.push(`${norma.cita_corta}: ERROR, ${e.message}`);
       }
     }
+    aviso('Identificando las normas modificadoras…');
+    const mod = await completarModificadoras();
+    if (mod.total) resultados.push(`normas modificadoras identificadas: ${mod.resueltas} de ${mod.total}`);
     await vistaNormas();
     aviso(resultados.join(' · '), resultados.some(r => r.includes('ERROR') || r.includes('sin localizar')) ? 'alerta' : 'ok');
   });
@@ -99,6 +116,7 @@ function resumenCarga(inf) {
 async function procesar(id, boeId, xml) {
   const parsed = parsearXmlBoe(xml);
   const inf = await cargarNorma(db, id, parsed, boeId || parsed.identificador);
+  await completarModificadoras();
   aviso(resumenCarga(inf), inf.sinLocalizar.length ? 'alerta' : 'ok');
   await vistaNormas();
 }
@@ -154,7 +172,7 @@ async function vistaNorma(id, busqueda = '') {
       const [b] = await db.all('SELECT norma_id, codigo, texto FROM bloque_norma WHERE id = ?', [Number(a.dataset.bloque)]);
       const versiones = await db.all('SELECT vigente_desde, vigente_hasta, modificada_por, modificada_por_cita FROM bloque_norma WHERE norma_id = ? AND codigo = ? AND texto IS NOT NULL ORDER BY vigente_desde', [b.norma_id, b.codigo]);
       caja.innerHTML = `<div class="texto-literal">${esc(b.texto)}</div>
-        <p class="nota">Redacciones: ${versiones.map(v => `${esc(v.vigente_desde)} → ${esc(v.vigente_hasta || 'vigente')}${v.modificada_por ? ` (redacción dada por ${esc(v.modificada_por_cita || v.modificada_por)})` : ' (texto original)'}`).join(' · ')}</p>`;
+        <p class="nota">Redacciones: ${versiones.map(v => `${esc(v.vigente_desde)} → ${esc(v.vigente_hasta || 'vigente')}${v.modificada_por ? ` (redacción dada por ${modificadora(v.modificada_por, v.modificada_por_cita)})` : ' (texto original)'}`).join(' · ')}</p>`;
       caja.hidden = false;
     });
   }
@@ -180,7 +198,7 @@ async function vistaCatalogo(filtro = 'borrador') {
         <div><b>${esc(m.codigo)}</b> <span class="estado ${esc(m.estado)}">${esc(m.estado)}</span></div>
         <div>${esc(m.texto)}</div>
         <ul class="fuentes">${(porMedida.get(m.id) || []).map(f => `
-          <li>${f.criterio_autor ? 'Criterio técnico del autor' : `${esc(f.bloque_cita || f.codigo)} ${esc(f.norma)}${f.modificada_por ? ` <span class="nota">(redacción dada por ${esc(f.modificada_por_cita || f.modificada_por)})</span>` : ''}`}
+          <li>${f.criterio_autor ? 'Criterio técnico del autor' : `${esc(f.bloque_cita || f.codigo)} ${esc(f.norma)}${f.modificada_por ? ` <span class="nota">(redacción dada por ${modificadora(f.modificada_por, f.modificada_por_cita)})</span>` : ''}`}
             ${f.verificada ? '<span class="ok">✓ cita verificada</span>' : f.criterio_autor ? '' :
               f.codigo === 'texto completo' ? `<button class="concretar" data-fuente="${f.id}" data-bloque="${f.bloque_id}">Concretar artículo</button>` :
               f.con_texto ? `<button class="verificar" data-fuente="${f.id}" data-bloque="${f.bloque_id}">Elegir cita</button>` :
@@ -210,7 +228,7 @@ async function panelCita(fuenteId, bloqueId, filtro) {
   const panel = $('#panel-cita');
   panel.innerHTML = `
     <h3>${esc(b.cita_corta)} ${esc(b.norma)} · ${esc(b.titulo || '')}</h3>
-    ${b.modificada_por ? `<p class="nota">Redacción dada por ${esc(b.modificada_por_cita || b.modificada_por)}</p>` : ''}
+    ${b.modificada_por ? `<p class="nota">Redacción dada por ${modificadora(b.modificada_por, b.modificada_por_cita)}</p>` : ''}
     <p class="nota">Selecciona con el ratón el fragmento que sostiene la medida y pulsa «Usar selección».</p>
     <div class="texto-literal" id="texto-fuente">${esc(b.texto)}</div>
     <p><button id="usar">Usar selección</button> <button id="cerrar">Cerrar</button></p>`;

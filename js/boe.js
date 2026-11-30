@@ -87,24 +87,48 @@ export function citaNorma(tipo, numero) {
 }
 
 // Lee del análisis jurídico qué norma corresponde a cada identificador BOE citado.
-// Devuelve { 'BOE-A-2004-19311': 'R.D. 2177/2004', ... }. Si no hay análisis, devuelve {}.
+// No depende de los nombres de elementos: busca identificadores BOE en atributos o en texto
+// y, en el mismo elemento o en sus padres, el nombre de una norma ('Real Decreto 2177/2004').
+// Devuelve { 'BOE-A-2004-19311': 'R.D. 2177/2004', ... }.
 export function leerModificadoras(doc) {
   const res = {};
   const analisis = doc.getElementsByTagName('analisis')[0];
   if (!analisis) return res;
+  const nombreEn = (texto, id) => {
+    const corte = texto.indexOf(id) >= 0 ? texto.indexOf(id) : texto.length;
+    const antes = [...texto.slice(0, corte).matchAll(RE_NORMA)];
+    const m = antes.length ? antes[antes.length - 1] : [...texto.matchAll(RE_NORMA)][0];
+    return m ? citaNorma(m[1], m[2]) : null;
+  };
   for (const el of Array.from(analisis.getElementsByTagName('*'))) {
-    const ref = (el.getAttribute('referencia') || '').match(RE_BOE_ID);
-    const texto = limpiar(el.textContent);
-    const ids = ref ? ref : (el.children.length === 0 ? texto.match(RE_BOE_ID) || [] : []);
+    const ids = new Set();
+    for (const a of Array.from(el.attributes)) for (const id of a.value.match(RE_BOE_ID) || []) ids.add(id);
+    if (el.children.length === 0) for (const id of limpiar(el.textContent).match(RE_BOE_ID) || []) ids.add(id);
     for (const id of ids) {
       if (res[id]) continue;
-      const corte = texto.indexOf(id) >= 0 ? texto.indexOf(id) : texto.length;
-      const normas = [...texto.slice(0, corte).matchAll(RE_NORMA)];
-      const m = normas.length ? normas[normas.length - 1] : [...texto.matchAll(RE_NORMA)][0];
-      if (m) res[id] = citaNorma(m[1], m[2]);
+      // Del elemento hacia arriba, hasta dos niveles, sin salir del análisis.
+      let nodo = el;
+      for (let nivel = 0; nivel < 3 && nodo && nodo !== analisis; nivel++, nodo = nodo.parentElement) {
+        const nombre = nombreEn(limpiar(nodo.textContent), id);
+        if (nombre) { res[id] = nombre; break; }
+      }
     }
   }
   return res;
+}
+
+// Último recurso: pregunta al BOE el título de la norma modificadora y extrae su nombre.
+export async function citaDeNormaBoe(boeId, fetchImpl = fetch) {
+  const urls = [BOE_API + encodeURIComponent(boeId) + '/metadatos'];
+  for (const url of urls) {
+    try {
+      const resp = await fetchImpl(url, { headers: { Accept: 'application/xml' } });
+      if (!resp.ok) continue;
+      const m = [...(await resp.text()).matchAll(RE_NORMA)][0];
+      if (m) return citaNorma(m[1], m[2]);
+    } catch { /* sin acceso: se queda el código */ }
+  }
+  return null;
 }
 
 // 'Artículo 15' -> 'art. 15'; 'Artículo 32 bis.' -> 'art. 32 bis'; 'ANEXO IV' -> 'anexo IV'.

@@ -19,6 +19,8 @@
             <relacion codigo="270">SE MODIFICA</relacion>
             <texto>los arts. 13 y 18, por Real Decreto 604/2006, de 19 de mayo</texto>
           </posterior>
+          <referencia id_norma="BOE-A-2010-4765"><relacion>SE MODIFICA</relacion><texto>los arts. 18 y 19, por Real Decreto 337/2010, de 19 de marzo</texto></referencia>
+          <anterior><id_norma>BOE-A-2003-23514</id_norma><texto>De conformidad con la Ley 54/2003, de 12 de diciembre</texto></anterior>
         </posteriores>
       </referencias>
     </analisis>

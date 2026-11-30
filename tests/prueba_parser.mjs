@@ -44,6 +44,8 @@ esperar(resultado.parsed.titulo.includes('1627/1997'), 'título de metadatos');
 esperar(resultado.parsed.bloques.length === 4, 'cuatro bloques');
 esperar(resultado.parsed.modificadoras['BOE-A-2004-19311'] === 'R.D. 2177/2004', 'norma modificadora: ' + JSON.stringify(resultado.parsed.modificadoras));
 esperar(resultado.parsed.modificadoras['BOE-A-2006-9017'] === 'R.D. 604/2006', 'segunda norma modificadora');
+esperar(resultado.parsed.modificadoras['BOE-A-2010-4765'] === 'R.D. 337/2010', 'id en atributo id_norma');
+esperar(resultado.parsed.modificadoras['BOE-A-2003-23514'] === 'Ley 54/2003', 'id en elemento hermano del texto');
 esperar(resultado.parsed.bloques[0].versiones[0].fechaVigencia === '1997-12-25', 'fecha de vigencia ISO');
 esperar(!JSON.stringify(resultado.parsed).includes('Nota informativa'), 'las notas informativas no se guardan');
 esperar(resultado.sub === '3. Caídas de altura:\na) Las plataformas de prueba deberán protegerse con barandillas.\nb) Segundo párrafo de prueba.', 'subapartado C.3: ' + JSON.stringify(resultado.sub));
