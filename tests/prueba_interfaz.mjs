@@ -40,6 +40,21 @@ export class BaseDatos {
   async cambios() { return 0; }
 }`;
 
+// pdf.js simulado: un PSS de 4 páginas con índice, apartados y una página con DNI.
+const FALSO_PDFJS = `
+const pags = [
+  [['ÍNDICE',14],['1. Objeto ........ 2',10],['6.3.2 Estrobado e izado ...... 3',10],['Anexo I ........ 4',10],['Firmas ....... 5',10],['Planos ....... 6',10]],
+  [['1. OBJETO',13],['El presente plan desarrolla el estudio de seguridad.',10]],
+  [['6.5 Trabajos junto a cauces',12],['Se dispondrá de chaleco salvavidas y aro con cabo en los trabajos con riesgo de caída al agua.',10],['6.3.2 Procedimiento de estrobado e izado',12],['Se utilizarán eslingas adecuadas a la carga y se balizará la vertical de la carga prohibiendo el paso.',10],['6.4 Trabajos en altura',12],['Protección colectiva frente a caídas en los bordes mediante barandillas.',10]],
+  [['ANEXO I. RELACIÓN DE TRABAJADORES',13],['Juan Pérez 12345678Z Apto',10],['Luis García 87654321X Apto',10]],
+];
+export const GlobalWorkerOptions = {};
+export function getDocument() {
+  return { promise: Promise.resolve({ numPages: pags.length, getPage: async (n) => ({
+    getTextContent: async () => ({ styles: {}, items: pags[n - 1].map(([str, tam], i) => ({ str, transform: [tam, 0, 0, tam, 50, 800 - i * 20], fontName: 'f' })) }),
+  }) }) };
+}`;
+
 const servidor = http.createServer((req, res) => {
   const ruta = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (ruta === '/js/db.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end(FALSO_DB); }
@@ -57,6 +72,8 @@ const errores = [];
 pagina.on('pageerror', e => errores.push(e.message));
 await pagina.exposeFunction('__all', async (q, b) => { try { return { ok: await db.all(q, b) }; } catch (e) { return { error: e.message }; } });
 await pagina.exposeFunction('__run', async (q, b) => { try { return { ok: await db.run(q, b) }; } catch (e) { return { error: e.message }; } });
+await pagina.route('https://cdn.jsdelivr.net/npm/pdfjs-dist@*/build/pdf.min.mjs', r => r.fulfill({ contentType: 'text/javascript', body: FALSO_PDFJS, headers: { 'access-control-allow-origin': '*' } }));
+await pagina.route('https://cdn.jsdelivr.net/npm/pdfjs-dist@*/build/pdf.worker.min.mjs', r => r.fulfill({ contentType: 'text/javascript', body: '', headers: { 'access-control-allow-origin': '*' } }));
 await pagina.addInitScript(() => {
   const envolver = (n) => { const f = window[n]; window[n] = async (q, b) => { const r = await f(q, b); if (r.error) throw new Error(r.error); return r.ok; }; };
   const esperarFn = setInterval(() => { if (window.__all && !window.__all.envuelta) { envolver('__all'); envolver('__run'); window.__all.envuelta = true; clearInterval(esperarFn); } }, 5);
@@ -137,6 +154,47 @@ await pagina.waitForSelector('a[data-bloque]');
 await pagina.locator('a[data-bloque]').filter({ hasText: 'art. 18' }).click();
 await pagina.waitForSelector('.texto-bloque:not([hidden])');
 esperar((await pagina.textContent('.texto-bloque:not([hidden])')).includes('redacción dada por R.D. 2177/2004'), 'muestra la norma modificadora');
+
+// --- Bloque 3: obra, PSS, diagnóstico, búsqueda y asignación
+await pagina.click('nav a[href="#obras"]');
+await pagina.waitForSelector('#nueva-obra');
+await pagina.fill('#nueva-obra [name=nombre]', 'L400 kV Minglanilla - Requena');
+await pagina.fill('#nueva-obra [name=promotor]', 'Promotor de prueba');
+await pagina.click('#nueva-obra button');
+await pagina.waitForSelector('#cargar-doc');
+await pagina.fill('#cargar-doc [name=titulo]', 'PSS L400 kV');
+await pagina.fill('#cargar-doc [name=fecha]', '2026-10-01');
+await pagina.setInputFiles('#cargar-doc [name=archivo]', { name: 'pss.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 prueba') });
+await pagina.click('#cargar-doc button');
+await pagina.waitForSelector('#guardar-doc');
+const lista = await pagina.textContent('.lista-apartados');
+esperar(lista.includes('6.3.2  Procedimiento de estrobado e izado'), 'diagnóstico: apartado 6.3.2: ' + lista);
+esperar(!lista.includes('Firmas'), 'diagnóstico: no usa el índice');
+esperar(await pagina.isChecked('.excluir[value="4"]'), 'página 4 con DNI marcada para excluir');
+await pagina.click('#guardar-doc');
+await pagina.waitForFunction(() => /Documento guardado/.test(document.querySelector('#aviso').textContent));
+esperar(!s.prepare("SELECT group_concat(texto) t FROM fragmento_documento").get().t.includes('12345678Z'), 'los DNI no se guardan');
+esperar(s.prepare("SELECT count(*) n FROM documento_obra WHERE vigente_desde = '2026-10-01'").get().n === 1, 'documento con su vigencia');
+await pagina.fill('#buscar-pss [name=q]', 'eslingas');
+await pagina.click('#buscar-pss button');
+await pagina.waitForSelector('.lista-bloques li');
+esperar((await pagina.textContent('.lista-bloques')).includes('6.3.2'), 'búsqueda en el PSS');
+// Mismo archivo otra vez: aviso de duplicado.
+await pagina.setInputFiles('#cargar-doc [name=archivo]', { name: 'pss.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 prueba') });
+await pagina.fill('#cargar-doc [name=titulo]', 'repetido');
+await pagina.click('#cargar-doc button');
+await pagina.waitForFunction(() => /ya está cargado/.test(document.querySelector('#aviso').textContent));
+// Asignación: MED-ALT-001 (barandillas) debe sugerir 6.4 Trabajos en altura.
+await pagina.click('a[href^="#asignar-"] button');
+await pagina.waitForSelector('li[data-medida] .apartado');
+const sugerido = await pagina.locator('li[data-medida] .apartado').first().evaluate(sel => sel.options[sel.selectedIndex].text);
+const medidaActiva = s.prepare("SELECT codigo FROM medida WHERE estado = 'activa'").get().codigo;
+const esperado = { 'MED-ALT-001': ['6.4', 'Trabajos en altura PSS'], 'MED-AGU-001': ['6.5', 'Trabajos junto a cauces PSS'] }[medidaActiva];
+esperar(esperado && sugerido.includes(esperado[0]), `sugerencia para ${medidaActiva}: ` + sugerido);
+esperar(esperado && (await pagina.locator('li[data-medida] .cita').first().inputValue()) === esperado[1], 'cita del apartado para el acta');
+await pagina.locator('li[data-medida] .guardar-asig').first().click();
+await pagina.waitForFunction(() => /Apartado asignado/.test(document.querySelector('#aviso').textContent));
+esperar(esperado && s.prepare('SELECT cita_corta FROM apartado_pss_medida').get()?.cita_corta === esperado[1], 'asignación guardada');
 
 esperar(errores.length === 0, 'errores de página: ' + errores.join(' | '));
 await navegador.close(); servidor.close();

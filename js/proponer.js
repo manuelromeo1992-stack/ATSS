@@ -13,7 +13,9 @@ const normalizar = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase
 export function raices(texto) {
   const res = new Set();
   for (const p of normalizar(texto).match(/[a-zñ]{4,}/g) || []) {
-    if (!VACIAS.has(p)) res.add(p.slice(0, 6));
+    if (VACIAS.has(p)) continue;
+    const singular = p.length > 5 && p.endsWith('s') ? p.slice(0, -1) : p; // caídas -> caída
+    res.add(singular.slice(0, 6));
   }
   return res;
 }
@@ -79,4 +81,23 @@ export async function calcularPropuestas(db) {
     if (p) propuestas.push({ fuenteId: f.fuente_id, medidaId: f.medida_id, ...p });
   }
   return propuestas;
+}
+
+// Ordena los apartados de un documento por afinidad con una medida (el título pesa el doble).
+// apartados: [{ id, titulo, texto }]. Devuelve [{ id, puntuacion }] de mayor a menor.
+export function ordenarApartados(textoMedida, apartados) {
+  const consulta = raices(textoMedida);
+  const docs = apartados.map(a => ({ id: a.id, titulo: raices(a.titulo || ''), texto: raices(a.texto || ''), largo: (a.texto || '').length }));
+  const df = new Map();
+  for (const d of docs) for (const r of new Set([...d.titulo, ...d.texto])) df.set(r, (df.get(r) || 0) + 1);
+  const N = docs.length || 1;
+  return docs.map(d => {
+    let p = 0;
+    for (const r of consulta) {
+      const idf = Math.log(1 + N / (df.get(r) || 1));
+      if (d.titulo.has(r)) p += 2 * idf;
+      if (d.texto.has(r)) p += idf;
+    }
+    return { id: d.id, puntuacion: p / (1 + d.largo / 20000) };
+  }).filter(x => x.puntuacion > 0).sort((a, b) => b.puntuacion - a.puntuacion);
 }

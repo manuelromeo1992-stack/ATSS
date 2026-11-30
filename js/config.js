@@ -7,3 +7,9 @@ export const SQLITE_URL = 'https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@
 
 // Versión del esquema. Si cambia, la app aplica las migraciones pendientes.
 export const VERSION_ESQUEMA = 2;
+
+// Lectura de PDF (pdf.js) y reconocimiento de texto en páginas escaneadas (Tesseract.js).
+// Se descargan solo al cargar el primer documento y el service worker los guarda.
+export const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
+export const PDFJS_WORKER_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+export const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';

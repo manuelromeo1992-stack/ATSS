@@ -5,6 +5,7 @@ import { BOE_ID_SUGERIDO, ErrorAccesoBOE, descargarNorma, parsearXmlBoe, urlNorm
 import { cargarNorma } from './cargar-norma.js';
 import { calcularPropuestas } from './proponer.js';
 import * as copia from './copia.js';
+import { crearVistasObras } from './obras.js';
 
 const db = new BaseDatos();
 const $ = (sel) => document.querySelector(sel);
@@ -433,13 +434,18 @@ async function pintarEstadoCopia() {
 
 // ------------------------------------------------------------------ Arranque
 
-const vistas = { normas: vistaNormas, catalogo: () => vistaCatalogo(), copia: vistaCopia };
+const obras = crearVistasObras({ db, $, esc, aviso, principal });
+const vistas = {
+  normas: vistaNormas, catalogo: () => vistaCatalogo(), copia: vistaCopia,
+  obras: obras.vistaObras, obra: (id) => obras.vistaObra(id), documento: (id) => obras.vistaDocumento(id), asignar: (id) => obras.vistaAsignacion(id),
+};
 
 async function navegar() {
-  const vista = (location.hash.slice(1) || 'normas');
-  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('activo', a.getAttribute('href') === '#' + vista));
+  const [vista, param] = (location.hash.slice(1) || 'obras').split('-');
+  const seccion = ['obra', 'documento', 'asignar'].includes(vista) ? 'obras' : vista;
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('activo', a.getAttribute('href') === '#' + seccion));
   aviso('');
-  try { await (vistas[vista] || vistaNormas)(); } catch (e) { aviso(e.message, 'error'); }
+  try { await (vistas[vista] || obras.vistaObras)(param ? Number(param) : undefined); } catch (e) { aviso(e.message, 'error'); }
 }
 
 // ------------------------------------------------------------------ Seguridad: contraseña y bloqueo

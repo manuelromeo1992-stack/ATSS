@@ -62,3 +62,7 @@ body.bloqueada main, body.bloqueada nav { visibility: hidden; }
 .caja-bloqueo button { margin-top: 6px; }
 .error-bloqueo { color: var(--error); min-height: 1.2em; }
 .codigo-recuperacion { font-family: ui-monospace, Consolas, monospace; font-size: 1.25rem; letter-spacing: 1px; background: #f2f4f7; padding: 10px; border-radius: 6px; text-align: center; }
+.formulario { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fff; border: 1px solid var(--linea); border-radius: 6px; padding: 12px; }
+.panel { background: #fff; border: 2px solid var(--acento); border-radius: 8px; padding: 12px 16px; margin: 14px 0; }
+.lista-apartados { white-space: pre-wrap; background: #fbfbfc; border: 1px solid var(--linea); padding: 8px 12px; max-height: 420px; overflow: auto; font-size: .85rem; }
+select { font: inherit; padding: 4px; max-width: 100%; }
