@@ -1,0 +1,49 @@
+:root {
+  --tinta: #1d2733;
+  --suave: #5b6673;
+  --linea: #d6dbe1;
+  --fondo: #f6f7f9;
+  --acento: #1f3a5f;
+  --ok: #1e7b45;
+  --alerta: #9a6200;
+  --error: #b42318;
+  font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+  color: var(--tinta);
+  background: var(--fondo);
+}
+body { margin: 0; }
+header { background: var(--acento); color: #fff; padding: 12px 20px; }
+header h1 { margin: 0 0 6px; font-size: 1.25rem; }
+header .nota { color: #dce4ee; }
+header .nota.error { color: #ffd2cc; font-weight: 600; }
+nav a { color: #fff; margin-right: 18px; text-decoration: none; opacity: .8; }
+nav a.activo { opacity: 1; border-bottom: 2px solid #fff; }
+main { padding: 16px 20px 60px; max-width: 1100px; }
+h2 { margin-top: 4px; }
+.nota { color: var(--suave); font-size: .88rem; }
+.aviso { margin: 12px 20px 0; padding: 10px 14px; border-radius: 6px; background: #e8eef6; max-width: 1060px; }
+.aviso.ok { background: #e3f3e9; color: var(--ok); }
+.aviso.alerta { background: #fff4de; color: var(--alerta); }
+.aviso.error { background: #fde8e6; color: var(--error); }
+.tabla { border-collapse: collapse; width: 100%; background: #fff; }
+.tabla th, .tabla td { border-bottom: 1px solid var(--linea); padding: 8px; text-align: left; vertical-align: top; }
+.acciones { white-space: nowrap; }
+button, .boton {
+  font: inherit; font-size: .9rem; padding: 5px 10px; border: 1px solid var(--acento); border-radius: 5px;
+  background: #fff; color: var(--acento); cursor: pointer; display: inline-block; margin: 2px 0;
+}
+button:hover, .boton:hover { background: #eef2f7; }
+button.activo { background: var(--acento); color: #fff; }
+input { font: inherit; padding: 4px 6px; border: 1px solid var(--linea); border-radius: 4px; }
+.alerta { color: var(--alerta); }
+.ok { color: var(--ok); }
+.lista-bloques, .lista-medidas { list-style: none; padding: 0; }
+.lista-bloques > li, .lista-medidas > li { background: #fff; border: 1px solid var(--linea); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; }
+.texto-literal { white-space: pre-wrap; background: #fbfbfc; border-left: 3px solid var(--linea); padding: 8px 12px; margin-top: 8px; font-size: .93rem; line-height: 1.45; }
+.extracto { font-size: .88rem; color: var(--suave); margin-top: 4px; }
+.estado { font-size: .78rem; padding: 1px 7px; border-radius: 10px; background: #eceff3; }
+.estado.activa { background: #e3f3e9; color: var(--ok); }
+.estado.revisar { background: #fff4de; color: var(--alerta); }
+.fuentes { margin: 6px 0; padding-left: 18px; font-size: .9rem; }
+.cita { font-style: italic; color: var(--suave); }
+#panel-cita { background: #fff; border: 2px solid var(--acento); border-radius: 8px; padding: 12px 16px; margin-bottom: 14px; }

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fixture sintético con la estructura descrita en la documentación de la API del BOE.
+     El texto NO es el del RD 1627/1997: solo sirve para probar el parser y la carga. -->
+<response>
+  <status><code>200</code><text>ok</text></status>
+  <data>
+    <metadatos>
+      <identificador>BOE-A-1997-22614</identificador>
+      <titulo>Real Decreto 1627/1997, de 24 de octubre, por el que se establecen disposiciones mínimas de seguridad y de salud en las obras de construcción.</titulo>
+    </metadatos>
+    <texto>
+      <bloque id="a7" tipo="precepto" titulo="Artículo 7">
+        <version id_norma="BOE-A-1997-22614" fecha_publicacion="19971025" fecha_vigencia="19971225">
+          <p class="articulo">Artículo 7. Plan de seguridad y salud en el trabajo.</p>
+          <p class="parrafo">1. Texto de prueba del artículo siete.</p>
+        </version>
+      </bloque>
+      <bloque id="an2" tipo="precepto" titulo="ANEXO II">
+        <version id_norma="BOE-A-1997-22614" fecha_publicacion="19971025" fecha_vigencia="19971225">
+          <p class="anexo_num">ANEXO II</p>
+          <p class="parrafo">4. Trabajos de prueba en proximidad.</p>
+        </version>
+      </bloque>
+      <bloque id="an4" tipo="precepto" titulo="ANEXO IV">
+        <version id_norma="BOE-A-1997-22614" fecha_publicacion="19971025" fecha_vigencia="19971225">
+          <p class="anexo_num">ANEXO IV</p>
+          <p class="centro_redonda">Parte A</p>
+          <p class="parrafo">3. Instalaciones de suministro y reparto de energía.</p>
+          <p class="parrafo">Texto de prueba A3.</p>
+          <p class="parrafo">4. Vías y salidas de emergencia.</p>
+          <p class="centro_redonda">Parte C</p>
+          <p class="parrafo">2. Caídas de objetos:</p>
+          <p class="parrafo">a) Texto de prueba sobre caída de objetos.</p>
+          <p class="parrafo">3. Caídas de altura:</p>
+          <p class="parrafo">a) Las plataformas de prueba deberán protegerse con barandillas.</p>
+          <p class="parrafo">b) Segundo párrafo de prueba.</p>
+          <p class="parrafo">4. Factores atmosféricos:</p>
+          <p class="parrafo">Texto de prueba sobre factores atmosféricos.</p>
+          <blockquote><p>Nota informativa que no debe guardarse.</p></blockquote>
+        </version>
+      </bloque>
+    </texto>
+  </data>
+</response>

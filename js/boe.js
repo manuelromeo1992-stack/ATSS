@@ -1,0 +1,124 @@
+// Lectura de legislación consolidada del BOE.
+// Funciones puras: sirven igual en el navegador y en las pruebas.
+
+export const BOE_API = 'https://www.boe.es/datosabiertos/api/legislacion-consolidada/id/';
+
+// Identificadores sugeridos. Al cargar se comprueba que el número de la norma
+// aparece en el título devuelto por el BOE; si no coincide, la carga se rechaza.
+export const BOE_ID_SUGERIDO = {
+  '31/1995': 'BOE-A-1995-24292',
+  '1627/1997': 'BOE-A-1997-22614',
+  '1215/1997': 'BOE-A-1997-17824',
+  '773/1997': 'BOE-A-1997-12735',
+  '485/1997': 'BOE-A-1997-8668',
+  '487/1997': 'BOE-A-1997-8670',
+  '614/2001': 'BOE-A-2001-11881',
+  '171/2004': 'BOE-A-2004-1848',
+  '374/2001': 'BOE-A-2001-8436',
+};
+
+export class ErrorAccesoBOE extends Error {}
+
+export function urlNorma(boeId) {
+  return BOE_API + encodeURIComponent(boeId);
+}
+
+// Descarga la norma completa (metadatos y texto con todas sus versiones).
+// Si el navegador no puede (CORS o red), lanza ErrorAccesoBOE para ofrecer la importación manual.
+export async function descargarNorma(boeId, fetchImpl = fetch) {
+  let resp;
+  try {
+    resp = await fetchImpl(urlNorma(boeId), { headers: { Accept: 'application/xml' } });
+  } catch (e) {
+    throw new ErrorAccesoBOE('El navegador no ha podido consultar la API del BOE (' + e.message + ').');
+  }
+  if (!resp.ok) throw new Error('El BOE respondió ' + resp.status + ' para ' + boeId);
+  return await resp.text();
+}
+
+const fechaISO = (s) => (s && /^\d{8}$/.test(s)) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : null;
+
+const limpiar = (s) => (s || '').replace(/\s+/g, ' ').trim();
+
+// Convierte el XML del BOE en una estructura simple.
+// Acepta la norma completa (/id/{id}), el texto (/texto) o un bloque (/texto/bloque/{b}).
+export function parsearXmlBoe(xml, parser = new DOMParser()) {
+  const doc = parser.parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('El archivo no es un XML válido del BOE');
+  const meta = doc.getElementsByTagName('metadatos')[0];
+  const tituloEl = meta ? meta.getElementsByTagName('titulo')[0] : null;
+  const idEl = meta ? meta.getElementsByTagName('identificador')[0] : null;
+  const bloques = [];
+  for (const b of Array.from(doc.getElementsByTagName('bloque'))) {
+    const versiones = [];
+    for (const v of Array.from(b.getElementsByTagName('version'))) {
+      const parrafos = [];
+      for (const n of Array.from(v.children)) {
+        const tag = n.tagName.toLowerCase();
+        if (tag === 'p') parrafos.push({ clase: n.getAttribute('class') || '', texto: limpiar(n.textContent) });
+        else if (tag === 'table') parrafos.push({ clase: 'tabla', texto: Array.from(n.getElementsByTagName('tr')).map(tr => Array.from(tr.children).map(c => limpiar(c.textContent)).join(' | ')).join('\n') });
+        // blockquote = nota informativa del BOE: no forma parte del texto normativo
+      }
+      versiones.push({
+        idNorma: v.getAttribute('id_norma'),
+        fechaPublicacion: fechaISO(v.getAttribute('fecha_publicacion')),
+        fechaVigencia: fechaISO(v.getAttribute('fecha_vigencia')),
+        parrafos: parrafos.filter(p => p.texto),
+      });
+    }
+    if (!versiones.length) continue; // entradas del índice, sin texto
+    bloques.push({ id: b.getAttribute('id'), tipo: b.getAttribute('tipo'), titulo: limpiar(b.getAttribute('titulo')), versiones });
+  }
+  return { identificador: idEl ? limpiar(idEl.textContent) : null, titulo: tituloEl ? limpiar(tituloEl.textContent) : null, bloques };
+}
+
+// 'Artículo 15' -> 'art. 15'; 'Artículo 32 bis.' -> 'art. 32 bis'; 'ANEXO IV' -> 'anexo IV'.
+export function codigoDesdeTitulo(titulo, idBloque) {
+  const t = limpiar(titulo).replace(/\.$/, '');
+  let m = t.match(/^art[íi]culo\s+(\d+)(\s+(bis|ter|quater|quinquies))?/i);
+  if (m) return 'art. ' + m[1] + (m[3] ? ' ' + m[3].toLowerCase() : '');
+  m = t.match(/^anexo\s+([IVXLC]+|único|unico)\b/i);
+  if (m) return 'anexo ' + (/^[IVXLC]+$/i.test(m[1]) ? m[1].toUpperCase() : 'único');
+  if (/^anexo$/i.test(t)) return 'anexo';
+  return 'boe:' + idBloque;
+}
+
+export function citaCortaDesdeCodigo(codigo) {
+  if (codigo.startsWith('art. ')) return 'Art. ' + codigo.slice(5);
+  if (codigo.startsWith('anexo')) return 'A' + codigo.slice(1);
+  return '';
+}
+
+const normalizar = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+// Extrae del texto de un anexo un apartado concreto, p. ej. Parte C, punto 3 'Caídas de altura'.
+// Devuelve null si no lo encuentra con seguridad.
+export function extraerSubapartado(parrafos, parte, numero, titulo) {
+  const textos = parrafos.map(p => p.texto);
+  let inicioParte = 0;
+  if (parte) {
+    inicioParte = textos.findIndex(t => new RegExp('^parte\\s+' + parte + '\\b', 'i').test(normalizar(t)));
+    if (inicioParte < 0) return null;
+  }
+  let finParte = textos.length;
+  if (parte) {
+    const sig = textos.findIndex((t, i) => i > inicioParte && /^parte\s+[a-z]\b/i.test(normalizar(t)));
+    if (sig > 0) finParte = sig;
+  }
+  const tituloN = normalizar(titulo);
+  const ini = textos.findIndex((t, i) => i > inicioParte && i < finParte &&
+    normalizar(t).startsWith(numero + '.') && normalizar(t).includes(tituloN));
+  if (ini < 0) return null;
+  let fin = finParte;
+  for (let i = ini + 1; i < finParte; i++) {
+    const m = normalizar(textos[i]).match(/^(\d+)\.\s/);
+    if (m && Number(m[1]) === Number(numero) + 1) { fin = i; break; }
+  }
+  return textos.slice(ini, fin).join('\n');
+}
+
+// 'anexo IV.C.3' -> { anexo: 'anexo IV', parte: 'C', numero: '3' }
+export function analizarCodigoSubapartado(codigo) {
+  const m = codigo.match(/^(anexo [IVXLC]+)\.([A-Z])\.(\d+)$/);
+  return m ? { anexo: m[1], parte: m[2], numero: m[3] } : null;
+}
