@@ -50,14 +50,14 @@ export async function pedirPermiso() {
 export async function guardarCopia(bytes) {
   const c = await carpetaGuardada();
   if (!c || (await c.queryPermission({ mode: 'readwrite' })) !== 'granted') return false;
-  const nombre = `atss-copia-${new Date().toISOString().slice(0, 10)}.sqlite3`;
+  const nombre = `atss-copia-${new Date().toISOString().slice(0, 10)}.atss`;
   const fh = await c.getFileHandle(nombre, { create: true });
   const w = await fh.createWritable();
   await w.write(bytes);
   await w.close();
   // Conserva solo las últimas copias diarias.
   const copias = [];
-  for await (const [n, h] of c.entries()) if (h.kind === 'file' && /^atss-copia-\d{4}-\d{2}-\d{2}\.sqlite3$/.test(n)) copias.push(n);
+  for await (const [n, h] of c.entries()) if (h.kind === 'file' && /^atss-copia-\d{4}-\d{2}-\d{2}\.atss$/.test(n)) copias.push(n);
   copias.sort();
   for (const n of copias.slice(0, Math.max(0, copias.length - CONSERVAR))) await c.removeEntry(n);
   localStorage.setItem('atss-ultima-copia', new Date().toISOString());

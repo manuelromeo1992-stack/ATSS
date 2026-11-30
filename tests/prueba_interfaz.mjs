@@ -23,10 +23,18 @@ s.prepare("UPDATE bloque_norma SET texto = ?, vigente_desde = '1996-02-10' WHERE
   .run('Texto de prueba: adoptar medidas que antepongan la protección colectiva a la individual frente al riesgo de caída de los bordes.');
 
 const FALSO_DB = `export const MIGRACIONES = {};
+let clave = null, abierta = false;
+const errClave = () => { const e = new Error('Contraseña o código incorrecto'); e.esClave = true; return e; };
 export class BaseDatos {
-  async init() { return { version: 'prueba', persistente: true }; }
+  async init() { return { version: 'prueba', persistente: true, estado: 'legado' }; }
+  async crear(p) { if (p.length < 10) throw new Error('corta'); clave = p; abierta = true; return { codigo: 'ABCD-EFGH-JKLM-NPQR-STUV-WXYZ' }; }
+  async desbloquear({ password, codigo }) { if (codigo ? codigo !== 'ABCD-EFGH-JKLM-NPQR-STUV-WXYZ' : password !== clave) throw errClave(); abierta = true; return true; }
+  async verificar(p) { if (p !== clave) throw errClave(); return true; }
+  async cambiarPassword(n) { clave = n; return true; }
+  async bloquear() { abierta = false; return true; }
+  async guardar() { return true; }
   async prepararEsquema() { return 'existente'; }
-  all(q, b = []) { return window.__all(q, b); }
+  all(q, b = []) { if (!abierta) return Promise.reject(new Error('La app está bloqueada')); return window.__all(q, b); }
   run(q, b = []) { return window.__run(q, b); }
   async exportar() { return new Uint8Array([1, 2, 3]); }
   async cambios() { return 0; }
@@ -58,11 +66,25 @@ const fallos = [];
 const esperar = (c, m) => { if (!c) fallos.push(m); };
 
 await pagina.goto(base + '#normas');
+// Primera vez: crear contraseña (rechaza si no coinciden), ver el código y continuar.
+await pagina.waitForSelector('#f-crear');
+await pagina.fill('#f-crear [name=p1]', 'andamio-rojo-en-la-torre-228');
+await pagina.fill('#f-crear [name=p2]', 'otra-distinta-cosa');
+await pagina.click('#f-crear button');
+esperar((await pagina.textContent('#error-bloqueo')).includes('no coinciden'), 'detecta contraseñas distintas');
+await pagina.fill('#f-crear [name=p2]', 'andamio-rojo-en-la-torre-228');
+await pagina.click('#f-crear button');
+await pagina.waitForSelector('.codigo-recuperacion');
+await pagina.click('#f-codigo button');
+esperar((await pagina.textContent('#error-bloqueo')).includes('Marca la casilla'), 'exige confirmar que se ha apuntado el código');
+await pagina.check('#f-codigo [name=ok]');
+await pagina.click('#f-codigo button');
 await pagina.waitForSelector('tr[data-id]');
+esperar(await pagina.isHidden('#bloqueo'), 'pantalla de bloqueo oculta tras crear');
 esperar((await pagina.locator('tr[data-id]').count()) === 9, 'nueve normas');
 esperar((await pagina.textContent('#estado-copia')).includes('Copia automática'), 'estado de la copia automática');
 
-await pagina.goto(base + '#catalogo');
+await pagina.click('nav a[href="#catalogo"]');
 await pagina.waitForSelector('#ver-propuestas');
 await pagina.click('#ver-propuestas');
 await pagina.waitForSelector('.propuesta');
@@ -85,10 +107,30 @@ if (await pagina.locator(selInc).count()) {
   await pagina.waitForFunction(() => /falta/i.test(document.querySelector('#aviso').textContent));
 }
 
-await pagina.goto(base + '#copia');
-await pagina.waitForSelector('#exportar');
+await pagina.click('nav a[href="#copia"]');
+await pagina.waitForSelector('#bloquear-ahora');
+// Bloquear y desbloquear: contraseña incorrecta y luego la buena.
+await pagina.click('#bloquear-ahora');
+await pagina.waitForSelector('#f-abrir');
+await pagina.fill('#f-abrir [name=p]', 'mal');
+await pagina.click('#f-abrir button');
+await pagina.waitForFunction(() => document.querySelector('#error-bloqueo').textContent.includes('incorrecta'));
+await pagina.fill('#f-abrir [name=p]', 'andamio-rojo-en-la-torre-228');
+await pagina.click('#f-abrir button');
+await pagina.waitForSelector('#bloquear-ahora');
+esperar(await pagina.isHidden('#bloqueo'), 'desbloqueada');
+// Recuperación con el código.
+await pagina.click('#bloquear-ahora');
+await pagina.waitForSelector('#olvido');
+await pagina.click('#olvido');
+await pagina.fill('#f-recuperar [name=c]', 'ABCD-EFGH-JKLM-NPQR-STUV-WXYZ');
+await pagina.fill('#f-recuperar [name=p1]', 'nueva-frase-de-la-subestacion');
+await pagina.fill('#f-recuperar [name=p2]', 'nueva-frase-de-la-subestacion');
+await pagina.click('#f-recuperar button');
+await pagina.waitForSelector('#bloquear-ahora');
+esperar(await pagina.isHidden('#bloqueo'), 'recuperada con el código');
 
-await pagina.goto(base + '#normas');
+await pagina.click('nav a[href="#normas"]');
 await pagina.waitForSelector('button.ver');
 await pagina.locator('button.ver').first().click();
 await pagina.waitForSelector('a[data-bloque]');

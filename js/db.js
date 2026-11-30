@@ -18,7 +18,8 @@ export class BaseDatos {
       const p = this.pendientes.get(id);
       if (!p) return;
       this.pendientes.delete(id);
-      ok ? p.resolve(resultado) : p.reject(new Error(error));
+      if (ok) p.resolve(resultado);
+      else { const e = new Error(error); e.esClave = !!ev.data.clave; p.reject(e); }
     };
   }
 
@@ -31,12 +32,18 @@ export class BaseDatos {
   }
 
   init() { return this.llamar('init'); }
+  crear(password) { return this.llamar('crear', { password }); }
+  desbloquear(datos) { return this.llamar('desbloquear', datos); }
+  verificar(password) { return this.llamar('verificar', { password }); }
+  cambiarPassword(nueva) { return this.llamar('cambiarPassword', { nueva }); }
+  bloquear() { return this.llamar('bloquear'); }
+  guardar() { return this.llamar('guardar'); }
   all(sql, bind = []) { return this.llamar('all', { sql, bind }); }
   run(sql, bind = []) { return this.llamar('run', { sql, bind }); }
   script(sql) { return this.llamar('script', { sql }); }
   exportar() { return this.llamar('exportar'); }
   cambios() { return this.llamar('cambios'); }
-  importar(bytes) { return this.llamar('importar', { bytes }, [bytes]); }
+  importar(bytes, password) { return this.llamar('importar', { bytes, password }, [bytes]); }
 
   // Crea el esquema y carga el catálogo la primera vez.
   async prepararEsquema() {

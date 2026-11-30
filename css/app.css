@@ -54,3 +54,11 @@ button.principal { background: var(--acento); color: #fff; }
 button.principal:hover { background: #2c4f7c; }
 header button { font-size: .8rem; padding: 2px 8px; }
 header a { color: #fff; }
+#bloqueo { position: fixed; inset: 0; background: var(--fondo); z-index: 10; display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh; }
+#bloqueo[hidden] { display: none; }
+body.bloqueada main, body.bloqueada nav { visibility: hidden; }
+.caja-bloqueo { background: #fff; border: 1px solid var(--linea); border-radius: 10px; padding: 24px 28px; width: min(440px, 92vw); }
+.caja-bloqueo input:not([type=checkbox]) { display: block; width: 100%; box-sizing: border-box; margin: 8px 0; padding: 8px; font-size: 1rem; }
+.caja-bloqueo button { margin-top: 6px; }
+.error-bloqueo { color: var(--error); min-height: 1.2em; }
+.codigo-recuperacion { font-family: ui-monospace, Consolas, monospace; font-size: 1.25rem; letter-spacing: 1px; background: #f2f4f7; padding: 10px; border-radius: 6px; text-align: center; }

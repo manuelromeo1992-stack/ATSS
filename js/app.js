@@ -354,9 +354,12 @@ async function vistaCopia() {
     Conserva las 14 últimas.</p>
     <p>${carpeta ? `Carpeta: <b>${esc(carpeta.name)}</b> · ` : ''}<button id="elegir-carpeta">${carpeta ? 'Cambiar carpeta' : 'Elegir carpeta'}</button>
     ${carpeta ? '<button id="copiar-ahora">Hacer copia ahora</button>' : ''}</p>`}
+    <h3>Contraseña</h3>
+    <p class="nota">Los datos se guardan cifrados con tu contraseña (AES-256). Las copias también: sin la contraseña o el código de recuperación no se pueden abrir.</p>
+    <p><button id="cambiar-password">Cambiar contraseña</button> <button id="bloquear-ahora">Bloquear ahora</button></p>
     <h3>Manual</h3>
     <p><button id="exportar">Descargar copia</button></p>
-    <p><label class="boton">Restaurar una copia<input type="file" id="restaurar" accept=".sqlite3,.db" hidden></label>
+    <p><label class="boton">Restaurar una copia<input type="file" id="restaurar" accept=".atss,.sqlite3,.db" hidden></label>
     <span class="nota">Sustituye todos los datos actuales.</span></p>`;
   $('#elegir-carpeta')?.addEventListener('click', async () => {
     try { await copia.elegirCarpeta(); const n = await copiaAutomatica({ forzar: true }); aviso(n ? `Copia automática activada: ${n}` : 'Carpeta guardada.', 'ok'); await vistaCopia(); }
@@ -367,11 +370,13 @@ async function vistaCopia() {
     const n = await copiaAutomatica({ forzar: true });
     aviso(n ? `Copia guardada: ${n}` : 'No se ha podido guardar la copia.', n ? 'ok' : 'error');
   });
+  $('#cambiar-password').onclick = () => pantallaCambiarPassword();
+  $('#bloquear-ahora').onclick = () => bloquear();
   $('#exportar').onclick = async () => {
     const bytes = await db.exportar();
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.sqlite3' }));
-    a.download = `atss-copia-${new Date().toISOString().slice(0, 10)}.sqlite3`;
+    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+    a.download = `atss-copia-${new Date().toISOString().slice(0, 10)}.atss`;
     a.click();
     URL.revokeObjectURL(a.href);
     localStorage.setItem('atss-ultima-copia', new Date().toISOString());
@@ -381,7 +386,11 @@ async function vistaCopia() {
   $('#restaurar').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f || !confirm('Se sustituirán todos los datos actuales por los de la copia. ¿Continuar?')) return;
-    try { await db.importar(await f.arrayBuffer()); aviso('Copia restaurada.', 'ok'); } catch (err) { aviso(err.message, 'error'); }
+    const bytes = await f.arrayBuffer();
+    const cifrada = f.name.endsWith('.atss');
+    const password = cifrada ? prompt('Contraseña con la que se hizo esa copia:') : undefined;
+    if (cifrada && !password) return;
+    try { await db.importar(bytes, password); aviso('Copia restaurada.', 'ok'); } catch (err) { aviso(err.message, 'error'); }
   };
 }
 
@@ -433,19 +442,159 @@ async function navegar() {
   try { await (vistas[vista] || vistaNormas)(); } catch (e) { aviso(e.message, 'error'); }
 }
 
+// ------------------------------------------------------------------ Seguridad: contraseña y bloqueo
+
+const MINUTOS_BLOQUEO = 15;
+let temporizadorBloqueo = null;
+let infoBase = null;
+
+function pantallaSeguridad(html) {
+  const el = $('#bloqueo');
+  el.innerHTML = `<div class="caja-bloqueo"><h2>ATSS personal</h2>${html}<p id="error-bloqueo" class="error-bloqueo"></p></div>`;
+  el.hidden = false;
+  document.body.classList.add('bloqueada');
+  el.querySelector('input')?.focus();
+}
+function errorSeguridad(t) { $('#error-bloqueo').textContent = t; }
+function ocultarSeguridad() { $('#bloqueo').hidden = true; $('#bloqueo').innerHTML = ''; document.body.classList.remove('bloqueada'); }
+
+function pantallaCrear(estado) {
+  return new Promise((resolve) => {
+    pantallaSeguridad(`
+      <p>${estado === 'legado' ? 'Desde esta versión los datos se guardan <b>cifrados</b>. Elige una contraseña: tus normas y el catálogo se conservan.' : 'Elige la contraseña que protegerá tus datos.'}</p>
+      <p class="nota">Una frase de varias palabras es segura y fácil de recordar, por ejemplo «andamio-rojo-en-la-torre-228». Mínimo 10 caracteres.</p>
+      <form id="f-crear">
+        <input type="password" name="p1" placeholder="Contraseña" autocomplete="new-password">
+        <input type="password" name="p2" placeholder="Repite la contraseña" autocomplete="new-password">
+        <button class="principal">Cifrar y continuar</button>
+      </form>`);
+    $('#f-crear').onsubmit = async (e) => {
+      e.preventDefault();
+      const { p1, p2 } = e.target;
+      if (p1.value !== p2.value) return errorSeguridad('Las dos contraseñas no coinciden.');
+      errorSeguridad('Cifrando…');
+      try {
+        const { codigo } = await db.crear(p1.value);
+        pantallaSeguridad(`
+          <p><b>Código de recuperación</b></p>
+          <p class="codigo-recuperacion">${esc(codigo)}</p>
+          <p>Si olvidas la contraseña, este código es la <b>única</b> forma de recuperar los datos. Apúntalo en papel y guárdalo en un sitio seguro.
+          No se volverá a mostrar y no está guardado en ningún otro sitio.</p>
+          <form id="f-codigo">
+            <label><input type="checkbox" name="ok"> Lo he apuntado</label>
+            <button class="principal">Continuar</button>
+          </form>`);
+        $('#f-codigo').onsubmit = (ev) => { ev.preventDefault(); if (!ev.target.ok.checked) return errorSeguridad('Marca la casilla cuando lo hayas apuntado.'); resolve(); };
+      } catch (err) { errorSeguridad(err.message); }
+    };
+  });
+}
+
+function pantallaDesbloquear() {
+  return new Promise((resolve) => {
+    const conPassword = () => {
+      pantallaSeguridad(`
+        <p>Introduce tu contraseña.</p>
+        <form id="f-abrir">
+          <input type="password" name="p" placeholder="Contraseña" autocomplete="current-password">
+          <button class="principal">Desbloquear</button>
+        </form>
+        <p><a href="#" id="olvido">He olvidado la contraseña</a></p>`);
+      $('#f-abrir').onsubmit = async (e) => {
+        e.preventDefault();
+        errorSeguridad('Comprobando…');
+        try { await db.desbloquear({ password: e.target.p.value }); resolve(); }
+        catch (err) { errorSeguridad(err.esClave ? 'Contraseña incorrecta.' : err.message); }
+      };
+      $('#olvido').onclick = (e) => { e.preventDefault(); conCodigo(); };
+    };
+    const conCodigo = () => {
+      pantallaSeguridad(`
+        <p>Escribe tu código de recuperación y elige una contraseña nueva.</p>
+        <form id="f-recuperar">
+          <input name="c" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autocomplete="off">
+          <input type="password" name="p1" placeholder="Contraseña nueva" autocomplete="new-password">
+          <input type="password" name="p2" placeholder="Repite la contraseña nueva" autocomplete="new-password">
+          <button class="principal">Recuperar</button>
+        </form>
+        <p><a href="#" id="volver-p">Volver</a></p>`);
+      $('#volver-p').onclick = (e) => { e.preventDefault(); conPassword(); };
+      $('#f-recuperar').onsubmit = async (e) => {
+        e.preventDefault();
+        const { c, p1, p2 } = e.target;
+        if (p1.value !== p2.value) return errorSeguridad('Las dos contraseñas no coinciden.');
+        errorSeguridad('Comprobando…');
+        try { await db.desbloquear({ codigo: c.value }); await db.cambiarPassword(p1.value); resolve(); }
+        catch (err) { errorSeguridad(err.esClave ? 'Código de recuperación incorrecto.' : err.message); }
+      };
+    };
+    conPassword();
+  });
+}
+
+function pantallaCambiarPassword() {
+  pantallaSeguridad(`
+    <p>Cambiar la contraseña. El código de recuperación sigue siendo el mismo.</p>
+    <form id="f-cambiar">
+      <input type="password" name="a" placeholder="Contraseña actual" autocomplete="current-password">
+      <input type="password" name="p1" placeholder="Contraseña nueva" autocomplete="new-password">
+      <input type="password" name="p2" placeholder="Repite la contraseña nueva" autocomplete="new-password">
+      <button class="principal">Cambiar</button> <button type="button" id="cancelar">Cancelar</button>
+    </form>`);
+  $('#cancelar').onclick = () => ocultarSeguridad();
+  $('#f-cambiar').onsubmit = async (e) => {
+    e.preventDefault();
+    const { a, p1, p2 } = e.target;
+    if (p1.value !== p2.value) return errorSeguridad('Las dos contraseñas nuevas no coinciden.');
+    errorSeguridad('Comprobando…');
+    try {
+      await db.verificar(a.value);
+      await db.cambiarPassword(p1.value);
+      ocultarSeguridad();
+      aviso('Contraseña cambiada. Las copias anteriores siguen abriéndose con la contraseña que tenían.', 'ok');
+      await copiaAutomatica({ forzar: true });
+    } catch (err) { errorSeguridad(err.esClave ? 'La contraseña actual no es correcta.' : err.message); }
+  };
+}
+
+async function bloquear() {
+  clearTimeout(temporizadorBloqueo);
+  await copiaAutomatica();
+  await db.bloquear();
+  principal().innerHTML = '';
+  await pantallaDesbloquear();
+  await entrar();
+}
+
+function reiniciarBloqueo() {
+  clearTimeout(temporizadorBloqueo);
+  temporizadorBloqueo = setTimeout(bloquear, MINUTOS_BLOQUEO * 60 * 1000);
+}
+
+async function entrar() {
+  ocultarSeguridad();
+  const estado = await db.prepararEsquema();
+  $('#estado').textContent = `SQLite ${infoBase.version} · datos cifrados en este navegador${estado === 'actualizada' ? ' · base de datos actualizada: pulsa «Cargar o actualizar todas las normas»' : ''}`;
+  if (!infoBase.persistente) { $('#estado').textContent += ' · SIN almacenamiento persistente: los cambios se perderán'; $('#estado').classList.add('error'); }
+  await pintarEstadoCopia();
+  await copiaAutomatica();
+  reiniciarBloqueo();
+  await navegar();
+}
+
 async function arrancar() {
   try {
-    const info = await db.init();
-    const estado = await db.prepararEsquema();
-    $('#estado').textContent = `SQLite ${info.version} · ${info.persistente ? 'datos guardados en este navegador' : 'SIN almacenamiento persistente: los cambios se perderán'}${estado === 'creada' ? ' · base de datos creada' : estado === 'actualizada' ? ' · base de datos actualizada: pulsa «Cargar o actualizar todas las normas»' : ''}`;
-    if (!info.persistente) $('#estado').classList.add('error');
+    infoBase = await db.init();
+    if (infoBase.estado === 'cifrado') await pantallaDesbloquear();
+    else await pantallaCrear(infoBase.estado);
     if (navigator.storage?.persist) navigator.storage.persist();
-    await pintarEstadoCopia();
-    await copiaAutomatica();
-    setInterval(() => copiaAutomatica(), 10 * 60 * 1000);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') copiaAutomatica(); });
     window.addEventListener('hashchange', navegar);
-    await navegar();
+    for (const ev of ['pointerdown', 'keydown', 'touchstart']) document.addEventListener(ev, () => { if ($('#bloqueo').hidden) reiniciarBloqueo(); }, { passive: true });
+    setInterval(() => { if ($('#bloqueo').hidden) copiaAutomatica(); }, 10 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && $('#bloqueo').hidden) { db.guardar().catch(() => {}); copiaAutomatica(); }
+    });
+    await entrar();
   } catch (e) {
     $('#estado').textContent = 'No se ha podido iniciar la base de datos: ' + e.message;
     $('#estado').classList.add('error');
