@@ -35,26 +35,30 @@ async function reapuntarFuentes(db, anteriorId, nuevoId, textoNuevo, informe) {
   }
 }
 
-async function guardarVersion(db, normaId, { codigo, citaCorta, titulo, boeBloqueId, desde, hasta, texto }, informe) {
-  const filas = await db.all('SELECT id, texto, vigente_desde, vigente_hasta FROM bloque_norma WHERE norma_id = ? AND codigo = ? ORDER BY vigente_desde', [normaId, codigo]);
+async function guardarVersion(db, normaId, { codigo, citaCorta, titulo, boeBloqueId, desde, hasta, texto, modPor, modCita }, informe) {
+  const filas = await db.all('SELECT id, texto, vigente_desde, vigente_hasta, modificada_por, modificada_por_cita FROM bloque_norma WHERE norma_id = ? AND codigo = ? ORDER BY vigente_desde', [normaId, codigo]);
   const misma = filas.find(f => f.vigente_desde === desde && f.texto !== null);
   if (misma) {
     if ((misma.vigente_hasta || null) !== (hasta || null)) {
       await db.run('UPDATE bloque_norma SET vigente_hasta = ? WHERE id = ?', [hasta, misma.id]);
     }
+    if ((modPor && misma.modificada_por !== modPor) || (modCita && misma.modificada_por_cita !== modCita)) {
+      await db.run('UPDATE bloque_norma SET modificada_por = ?, modificada_por_cita = ? WHERE id = ?', [modPor, modCita, misma.id]);
+      informe.origenesCompletados++;
+    }
     return misma.id;
   }
   const stub = filas.find(f => f.texto === null && f.vigente_desde === null);
   if (!hasta && stub) {
-    await db.run('UPDATE bloque_norma SET texto = ?, vigente_desde = ?, boe_bloque_id = ?, titulo = coalesce(titulo, ?) WHERE id = ?',
-      [texto, desde, boeBloqueId, titulo, stub.id]);
+    await db.run('UPDATE bloque_norma SET texto = ?, vigente_desde = ?, boe_bloque_id = ?, titulo = coalesce(titulo, ?), modificada_por = ?, modificada_por_cita = ? WHERE id = ?',
+      [texto, desde, boeBloqueId, titulo, modPor, modCita, stub.id]);
     informe.bloquesNuevos++;
     informe.insertados.add(stub.id);
     return stub.id;
   }
   const { lastInsertRowid } = await db.run(
-    'INSERT INTO bloque_norma (norma_id, codigo, cita_corta, titulo, boe_bloque_id, texto, vigente_desde, vigente_hasta) VALUES (?,?,?,?,?,?,?,?)',
-    [normaId, codigo, citaCorta, titulo, boeBloqueId, texto, desde, hasta]);
+    'INSERT INTO bloque_norma (norma_id, codigo, cita_corta, titulo, boe_bloque_id, texto, vigente_desde, vigente_hasta, modificada_por, modificada_por_cita) VALUES (?,?,?,?,?,?,?,?,?,?)',
+    [normaId, codigo, citaCorta, titulo, boeBloqueId, texto, desde, hasta, modPor, modCita]);
   const nuevoId = Number(lastInsertRowid);
   informe.bloquesNuevos++;
   informe.insertados.add(nuevoId);
@@ -73,7 +77,11 @@ async function guardarVersion(db, normaId, { codigo, citaCorta, titulo, boeBloqu
 
 export async function cargarNorma(db, normaId, parsed, boeId) {
   await comprobarNorma(db, normaId, parsed);
-  const informe = { insertados: new Set(), bloquesNuevos: 0, redaccionesNuevas: [], subapartados: [], sinLocalizar: [], medidasARevisar: new Set() };
+  const modificadoras = parsed.modificadoras || {};
+  // La redacción original (dada por la propia norma) no lleva 'redacción dada por'.
+  const origen = (v) => (v.idNorma && v.idNorma !== boeId && v.idNorma !== parsed.identificador)
+    ? { modPor: v.idNorma, modCita: modificadoras[v.idNorma] || null } : { modPor: null, modCita: null };
+  const informe = { insertados: new Set(), bloquesNuevos: 0, origenesCompletados: 0, redaccionesNuevas: [], subapartados: [], sinLocalizar: [], medidasARevisar: new Set() };
   const textosPorCodigo = new Map(); // codigo -> [{desde, hasta, parrafos}]
 
   await db.run('BEGIN');
@@ -88,8 +96,8 @@ export async function cargarNorma(db, normaId, parsed, boeId) {
         const hasta = i < versiones.length - 1 ? fechaVersion(versiones[i + 1]) : null;
         const texto = unir(v.parrafos);
         if (!texto) continue;
-        await guardarVersion(db, normaId, { codigo, citaCorta: citaCortaDesdeCodigo(codigo), titulo: b.titulo, boeBloqueId: b.id, desde, hasta, texto }, informe);
-        lista.push({ desde, hasta, parrafos: v.parrafos });
+        await guardarVersion(db, normaId, { codigo, citaCorta: citaCortaDesdeCodigo(codigo), titulo: b.titulo, boeBloqueId: b.id, desde, hasta, texto, ...origen(v) }, informe);
+        lista.push({ desde, hasta, parrafos: v.parrafos, ...origen(v) });
       }
       textosPorCodigo.set(codigo, lista);
     }
@@ -105,7 +113,7 @@ export async function cargarNorma(db, normaId, parsed, boeId) {
         const texto = extraerSubapartado(v.parrafos, sub.parte, sub.numero, s.titulo);
         if (!texto) continue;
         alguna = true;
-        await guardarVersion(db, normaId, { codigo: s.codigo, citaCorta: s.cita_corta, titulo: s.titulo, boeBloqueId: null, desde: v.desde, hasta: v.hasta, texto }, informe);
+        await guardarVersion(db, normaId, { codigo: s.codigo, citaCorta: s.cita_corta, titulo: s.titulo, boeBloqueId: null, desde: v.desde, hasta: v.hasta, texto, modPor: v.modPor, modCita: v.modCita }, informe);
       }
       if (alguna) informe.subapartados.push(s.codigo); else informe.sinLocalizar.push(s.codigo);
     }

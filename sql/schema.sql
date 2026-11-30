@@ -42,6 +42,8 @@ CREATE TABLE bloque_norma (
     texto           TEXT,                     -- NULL hasta que se carga del BOE
     vigente_desde   TEXT,
     vigente_hasta   TEXT,                     -- NULL = vigente
+    modificada_por  TEXT,                     -- BOE id de la norma que dio esta redacción
+    modificada_por_cita TEXT,                 -- 'R.D. 2177/2004', si el BOE lo indica
     UNIQUE (norma_id, codigo, vigente_desde)
 );
 

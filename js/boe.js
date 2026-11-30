@@ -69,7 +69,42 @@ export function parsearXmlBoe(xml, parser = new DOMParser()) {
     if (!versiones.length) continue; // entradas del índice, sin texto
     bloques.push({ id: b.getAttribute('id'), tipo: b.getAttribute('tipo'), titulo: limpiar(b.getAttribute('titulo')), versiones });
   }
-  return { identificador: idEl ? limpiar(idEl.textContent) : null, titulo: tituloEl ? limpiar(tituloEl.textContent) : null, bloques };
+  return {
+    identificador: idEl ? limpiar(idEl.textContent) : null,
+    titulo: tituloEl ? limpiar(tituloEl.textContent) : null,
+    modificadoras: leerModificadoras(doc),
+    bloques,
+  };
+}
+
+const RE_BOE_ID = /BOE-A-\d{4}-\d+/g;
+const RE_NORMA = /(Real Decreto Legislativo|Real Decreto-ley|Real Decreto|Ley Orgánica|Ley|Orden [A-ZÑ]+)\s+(\d+\/\d{4})/g;
+
+// 'Real Decreto 2177/2004' -> 'R.D. 2177/2004'
+export function citaNorma(tipo, numero) {
+  const abreviado = { 'Real Decreto': 'R.D.', 'Real Decreto Legislativo': 'R.D. Legislativo', 'Real Decreto-ley': 'R.D.-ley' }[tipo] || tipo;
+  return abreviado + ' ' + numero;
+}
+
+// Lee del análisis jurídico qué norma corresponde a cada identificador BOE citado.
+// Devuelve { 'BOE-A-2004-19311': 'R.D. 2177/2004', ... }. Si no hay análisis, devuelve {}.
+export function leerModificadoras(doc) {
+  const res = {};
+  const analisis = doc.getElementsByTagName('analisis')[0];
+  if (!analisis) return res;
+  for (const el of Array.from(analisis.getElementsByTagName('*'))) {
+    const ref = (el.getAttribute('referencia') || '').match(RE_BOE_ID);
+    const texto = limpiar(el.textContent);
+    const ids = ref ? ref : (el.children.length === 0 ? texto.match(RE_BOE_ID) || [] : []);
+    for (const id of ids) {
+      if (res[id]) continue;
+      const corte = texto.indexOf(id) >= 0 ? texto.indexOf(id) : texto.length;
+      const normas = [...texto.slice(0, corte).matchAll(RE_NORMA)];
+      const m = normas.length ? normas[normas.length - 1] : [...texto.matchAll(RE_NORMA)][0];
+      if (m) res[id] = citaNorma(m[1], m[2]);
+    }
+  }
+  return res;
 }
 
 // 'Artículo 15' -> 'art. 15'; 'Artículo 32 bis.' -> 'art. 32 bis'; 'ANEXO IV' -> 'anexo IV'.

@@ -6,4 +6,4 @@
 export const SQLITE_URL = 'https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.49.2-build1/sqlite-wasm/jswasm/sqlite3.mjs';
 
 // Versión del esquema. Si cambia, la app aplica las migraciones pendientes.
-export const VERSION_ESQUEMA = 1;
+export const VERSION_ESQUEMA = 2;

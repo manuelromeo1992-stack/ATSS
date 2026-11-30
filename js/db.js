@@ -2,6 +2,12 @@
 
 import { VERSION_ESQUEMA } from './config.js';
 
+// Cambios de esquema para bases de datos ya creadas. La clave es la versión de destino.
+export const MIGRACIONES = {
+  2: `ALTER TABLE bloque_norma ADD COLUMN modificada_por TEXT;
+      ALTER TABLE bloque_norma ADD COLUMN modificada_por_cita TEXT;`,
+};
+
 export class BaseDatos {
   constructor() {
     this.worker = new Worker(new URL('./db.worker.js', import.meta.url), { type: 'module' });
@@ -42,6 +48,12 @@ export class BaseDatos {
       return 'creada';
     }
     if (user_version > VERSION_ESQUEMA) throw new Error('La base de datos es de una versión más nueva de la app');
-    return 'existente';
+    let migrada = false;
+    for (let v = user_version; v < VERSION_ESQUEMA; v++) {
+      await this.script(MIGRACIONES[v + 1]);
+      await this.run('PRAGMA user_version = ' + (v + 1));
+      migrada = true;
+    }
+    return migrada ? 'actualizada' : 'existente';
   }
 }

@@ -39,6 +39,9 @@ const c3 = await uno("SELECT id, texto, vigente_desde FROM bloque_norma WHERE no
 esperar(c3 && c3.texto.startsWith('3. Caídas de altura') && c3.vigente_desde === '1997-12-25', 'texto y vigencia de C.3');
 const art7 = await uno("SELECT texto FROM bloque_norma WHERE norma_id = ? AND codigo = 'art. 7'", [rd1627]);
 esperar(art7 && art7.texto.includes('Texto de prueba del artículo siete'), 'rellena el artículo 7 del catálogo');
+const a18 = await db.all("SELECT vigente_desde, vigente_hasta, modificada_por, modificada_por_cita FROM bloque_norma WHERE norma_id = ? AND codigo = 'art. 18' ORDER BY vigente_desde", [rd1627]);
+esperar(a18.length === 2 && a18[0].modificada_por === null && a18[1].modificada_por === 'BOE-A-2004-19311' && a18[1].modificada_por_cita === 'R.D. 2177/2004', 'redacción dada por: ' + JSON.stringify(a18));
+esperar(inf.redaccionesNuevas.length === 0, 'primera carga sin redacciones nuevas');
 const fts = await db.all("SELECT rowid FROM bloque_norma_fts WHERE bloque_norma_fts MATCH 'barandillas'");
 esperar(fts.length >= 1, 'búsqueda de texto completo');
 

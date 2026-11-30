@@ -8,11 +8,33 @@
       <identificador>BOE-A-1997-22614</identificador>
       <titulo>Real Decreto 1627/1997, de 24 de octubre, por el que se establecen disposiciones mínimas de seguridad y de salud en las obras de construcción.</titulo>
     </metadatos>
+    <analisis>
+      <referencias>
+        <posteriores>
+          <posterior referencia="BOE-A-2004-19311">
+            <relacion codigo="270">SE MODIFICA</relacion>
+            <texto>el art. 18, por Real Decreto 2177/2004, de 12 de noviembre</texto>
+          </posterior>
+          <posterior referencia="BOE-A-2006-9017">
+            <relacion codigo="270">SE MODIFICA</relacion>
+            <texto>los arts. 13 y 18, por Real Decreto 604/2006, de 19 de mayo</texto>
+          </posterior>
+        </posteriores>
+      </referencias>
+    </analisis>
     <texto>
       <bloque id="a7" tipo="precepto" titulo="Artículo 7">
         <version id_norma="BOE-A-1997-22614" fecha_publicacion="19971025" fecha_vigencia="19971225">
           <p class="articulo">Artículo 7. Plan de seguridad y salud en el trabajo.</p>
           <p class="parrafo">1. Texto de prueba del artículo siete.</p>
+        </version>
+      </bloque>
+      <bloque id="a18" tipo="precepto" titulo="Artículo 18">
+        <version id_norma="BOE-A-1997-22614" fecha_publicacion="19971025" fecha_vigencia="19971225">
+          <p class="parrafo">Texto original de prueba del artículo dieciocho.</p>
+        </version>
+        <version id_norma="BOE-A-2004-19311" fecha_publicacion="20041113" fecha_vigencia="20041213">
+          <p class="parrafo">Texto modificado de prueba del artículo dieciocho.</p>
         </version>
       </bloque>
       <bloque id="an2" tipo="precepto" titulo="ANEXO II">

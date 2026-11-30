@@ -28,7 +28,7 @@ async function vistaNormas() {
     <h2>Normas</h2>
     <p class="nota">Cada norma se carga desde la API de legislación consolidada del BOE con todas sus redacciones.
     Si el navegador no puede conectar con el BOE, abre el enlace, guarda la página como XML e impórtala.</p>
-    <p><button id="cargar-todas">Cargar todas las normas sin cargar</button></p>
+    <p><button id="cargar-todas">Cargar o actualizar todas las normas</button> <span class="nota">Recoge las redacciones nuevas que haya publicado el BOE y la norma que dio cada una.</span></p>
     <table class="tabla">
       <thead><tr><th>Norma</th><th>Identificador BOE</th><th>Estado</th><th></th></tr></thead>
       <tbody>${normas.map(n => `
@@ -50,15 +50,21 @@ async function vistaNormas() {
   $('#cargar-todas').addEventListener('click', async () => {
     const filas = [...principal().querySelectorAll('tr[data-id]')]
       .map(tr => ({ id: Number(tr.dataset.id), boeId: tr.querySelector('.boe-id').value.trim(), cargada: normas.find(n => n.id === Number(tr.dataset.id)).cargada_en }))
-      .filter(f => !f.cargada && f.boeId);
-    if (!filas.length) return aviso('Todas las normas están ya cargadas.', 'ok');
+      .filter(f => f.boeId);
+    if (!filas.length) return aviso('Ninguna norma tiene identificador BOE.', 'alerta');
     const resultados = [];
     for (const [i, f] of filas.entries()) {
       const norma = normas.find(n => n.id === f.id);
       aviso(`Cargando ${i + 1} de ${filas.length}: ${norma.cita_corta}…`);
       try {
         const inf = await cargarNorma(db, f.id, parsearXmlBoe(await descargarNorma(f.boeId)), f.boeId);
-        resultados.push(`${norma.cita_corta}: ${inf.bloquesNuevos} bloques${inf.sinLocalizar.length ? ' (sin localizar: ' + inf.sinLocalizar.join(', ') + ')' : ''}`);
+        const partes = [];
+        if (inf.bloquesNuevos) partes.push(`${inf.bloquesNuevos} bloques nuevos`);
+        if (inf.redaccionesNuevas.length) partes.push(`redacciones nuevas en ${inf.redaccionesNuevas.join(', ')}`);
+        if (inf.medidasARevisar) partes.push(`${inf.medidasARevisar} medidas a revisar`);
+        if (inf.origenesCompletados) partes.push(`${inf.origenesCompletados} redacciones con su norma modificadora`);
+        if (inf.sinLocalizar.length) partes.push('sin localizar: ' + inf.sinLocalizar.join(', '));
+        resultados.push(`${norma.cita_corta}: ${partes.join(', ') || 'sin cambios'}`);
       } catch (e) {
         resultados.push(`${norma.cita_corta}: ERROR, ${e.message}`);
       }
@@ -85,6 +91,7 @@ function resumenCarga(inf) {
   if (inf.subapartados.length) partes.push(`${inf.subapartados.length} apartados del catálogo localizados`);
   if (inf.redaccionesNuevas.length) partes.push(`redacciones nuevas en: ${inf.redaccionesNuevas.join(', ')}`);
   if (inf.medidasARevisar) partes.push(`${inf.medidasARevisar} medidas pasan a revisar`);
+  if (inf.origenesCompletados) partes.push(`${inf.origenesCompletados} redacciones con su norma modificadora`);
   if (inf.sinLocalizar.length) partes.push(`sin localizar: ${inf.sinLocalizar.join(', ')}`);
   return partes.join(' · ');
 }
@@ -145,9 +152,9 @@ async function vistaNorma(id, busqueda = '') {
       const caja = a.parentElement.querySelector('.texto-bloque');
       if (!caja.hidden) { caja.hidden = true; return; }
       const [b] = await db.all('SELECT norma_id, codigo, texto FROM bloque_norma WHERE id = ?', [Number(a.dataset.bloque)]);
-      const versiones = await db.all('SELECT vigente_desde, vigente_hasta FROM bloque_norma WHERE norma_id = ? AND codigo = ? AND texto IS NOT NULL ORDER BY vigente_desde', [b.norma_id, b.codigo]);
+      const versiones = await db.all('SELECT vigente_desde, vigente_hasta, modificada_por, modificada_por_cita FROM bloque_norma WHERE norma_id = ? AND codigo = ? AND texto IS NOT NULL ORDER BY vigente_desde', [b.norma_id, b.codigo]);
       caja.innerHTML = `<div class="texto-literal">${esc(b.texto)}</div>
-        <p class="nota">Redacciones: ${versiones.map(v => `${esc(v.vigente_desde)} → ${esc(v.vigente_hasta || 'vigente')}`).join(' · ')}</p>`;
+        <p class="nota">Redacciones: ${versiones.map(v => `${esc(v.vigente_desde)} → ${esc(v.vigente_hasta || 'vigente')}${v.modificada_por ? ` (redacción dada por ${esc(v.modificada_por_cita || v.modificada_por)})` : ' (texto original)'}`).join(' · ')}</p>`;
       caja.hidden = false;
     });
   }
@@ -159,7 +166,7 @@ async function vistaCatalogo(filtro = 'borrador') {
   const resumen = await db.all('SELECT estado, count(*) AS n FROM medida GROUP BY estado');
   const medidas = await db.all(`SELECT id, codigo, texto, estado FROM medida ${filtro === 'todas' ? '' : 'WHERE estado = ?'} ORDER BY codigo`, filtro === 'todas' ? [] : [filtro]);
   const fuentes = await db.all(`
-    SELECT f.id, f.medida_id, f.verificada, f.cita_literal, f.criterio_autor, b.id AS bloque_id, b.codigo, b.cita_corta AS bloque_cita, b.texto IS NOT NULL AS con_texto, n.cita_corta AS norma
+    SELECT f.id, f.medida_id, f.verificada, f.cita_literal, f.criterio_autor, b.id AS bloque_id, b.codigo, b.cita_corta AS bloque_cita, b.texto IS NOT NULL AS con_texto, b.modificada_por, b.modificada_por_cita, n.cita_corta AS norma
     FROM fuente_medida f LEFT JOIN bloque_norma b ON b.id = f.bloque_norma_id LEFT JOIN norma n ON n.id = b.norma_id ORDER BY f.medida_id, f.orden`);
   const porMedida = Map.groupBy ? Map.groupBy(fuentes, f => f.medida_id) : fuentes.reduce((m, f) => m.set(f.medida_id, [...(m.get(f.medida_id) || []), f]), new Map());
   const filtros = ['borrador', 'revisar', 'activa', 'retirada', 'todas'];
@@ -173,7 +180,7 @@ async function vistaCatalogo(filtro = 'borrador') {
         <div><b>${esc(m.codigo)}</b> <span class="estado ${esc(m.estado)}">${esc(m.estado)}</span></div>
         <div>${esc(m.texto)}</div>
         <ul class="fuentes">${(porMedida.get(m.id) || []).map(f => `
-          <li>${f.criterio_autor ? 'Criterio técnico del autor' : `${esc(f.bloque_cita || f.codigo)} ${esc(f.norma)}`}
+          <li>${f.criterio_autor ? 'Criterio técnico del autor' : `${esc(f.bloque_cita || f.codigo)} ${esc(f.norma)}${f.modificada_por ? ` <span class="nota">(redacción dada por ${esc(f.modificada_por_cita || f.modificada_por)})</span>` : ''}`}
             ${f.verificada ? '<span class="ok">✓ cita verificada</span>' : f.criterio_autor ? '' :
               f.codigo === 'texto completo' ? `<button class="concretar" data-fuente="${f.id}" data-bloque="${f.bloque_id}">Concretar artículo</button>` :
               f.con_texto ? `<button class="verificar" data-fuente="${f.id}" data-bloque="${f.bloque_id}">Elegir cita</button>` :
@@ -199,10 +206,11 @@ async function vistaCatalogo(filtro = 'borrador') {
 
 // Elegir la cita literal seleccionando el texto del bloque.
 async function panelCita(fuenteId, bloqueId, filtro) {
-  const [b] = await db.all('SELECT b.cita_corta, b.titulo, b.texto, n.cita_corta AS norma FROM bloque_norma b JOIN norma n ON n.id = b.norma_id WHERE b.id = ?', [bloqueId]);
+  const [b] = await db.all('SELECT b.cita_corta, b.titulo, b.texto, b.modificada_por, b.modificada_por_cita, n.cita_corta AS norma FROM bloque_norma b JOIN norma n ON n.id = b.norma_id WHERE b.id = ?', [bloqueId]);
   const panel = $('#panel-cita');
   panel.innerHTML = `
     <h3>${esc(b.cita_corta)} ${esc(b.norma)} · ${esc(b.titulo || '')}</h3>
+    ${b.modificada_por ? `<p class="nota">Redacción dada por ${esc(b.modificada_por_cita || b.modificada_por)}</p>` : ''}
     <p class="nota">Selecciona con el ratón el fragmento que sostiene la medida y pulsa «Usar selección».</p>
     <div class="texto-literal" id="texto-fuente">${esc(b.texto)}</div>
     <p><button id="usar">Usar selección</button> <button id="cerrar">Cerrar</button></p>`;
@@ -282,7 +290,7 @@ async function arrancar() {
   try {
     const info = await db.init();
     const estado = await db.prepararEsquema();
-    $('#estado').textContent = `SQLite ${info.version} · ${info.persistente ? 'datos guardados en este navegador' : 'SIN almacenamiento persistente: los cambios se perderán'}${estado === 'creada' ? ' · base de datos creada' : ''}`;
+    $('#estado').textContent = `SQLite ${info.version} · ${info.persistente ? 'datos guardados en este navegador' : 'SIN almacenamiento persistente: los cambios se perderán'}${estado === 'creada' ? ' · base de datos creada' : estado === 'actualizada' ? ' · base de datos actualizada: pulsa «Cargar o actualizar todas las normas»' : ''}`;
     if (!info.persistente) $('#estado').classList.add('error');
     const ultima = localStorage.getItem('atss-ultima-copia');
     if (!ultima || Date.now() - Date.parse(ultima) > 86400000) $('#estado').textContent += ' · haz copia de seguridad';
