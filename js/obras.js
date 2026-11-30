@@ -166,8 +166,26 @@ export function crearVistasObras({ db, $, esc, aviso, principal }) {
       <p><a href="#obra-${d.obra_id}">← Obra</a></p>
       <h2>${esc(d.titulo)}</h2>
       <p class="nota">${esc(TIPOS_DOC[d.tipo] || d.tipo)} · ${esc(d.archivo)} · vigente desde ${esc(d.vigente_desde)}${d.vigente_hasta ? ' hasta ' + esc(d.vigente_hasta) : ''}</p>
+      <p><button id="eliminar-doc">Eliminar documento</button> <span class="nota">Para volver a cargarlo con otro análisis. Las medidas que tuvieran asignado un apartado de este documento quedan sin asignar.</span></p>
       <ul class="lista-bloques">${frs.map(f => `<li><a href="#" data-f="${f.id}"><b>${esc(f.apartado_codigo || '')}</b> ${esc(f.apartado_titulo || '')}</a>
         <span class="nota">pág. ${f.pagina_inicio}${f.pagina_fin !== f.pagina_inicio ? '-' + f.pagina_fin : ''} · ${f.n} caracteres</span><div class="texto-bloque" hidden></div></li>`).join('')}</ul>`;
+    $('#eliminar-doc').onclick = async () => {
+      if (!confirm(`¿Eliminar «${d.titulo}» y sus ${frs.length} apartados?`)) return;
+      await db.run('BEGIN');
+      try {
+        await db.run('DELETE FROM apartado_pss_medida WHERE fragmento_id IN (SELECT id FROM fragmento_documento WHERE documento_id = ?)', [docId]);
+        await db.run('DELETE FROM fragmento_documento WHERE documento_id = ?', [docId]);
+        await db.run('DELETE FROM documento_obra WHERE id = ?', [docId]);
+        // Si era el PSS vigente, el anterior vuelve a estarlo.
+        if (d.tipo === 'PSS' && !d.vigente_hasta) {
+          await db.run("UPDATE documento_obra SET vigente_hasta = NULL WHERE obra_id = ? AND tipo = 'PSS' AND vigente_hasta = ?", [d.obra_id, d.vigente_desde]);
+        }
+        await db.run('COMMIT');
+        history.replaceState(null, '', '#obra-' + d.obra_id);
+        await vistaObra(d.obra_id);
+        aviso('Documento eliminado.', 'ok');
+      } catch (e) { await db.run('ROLLBACK'); aviso(e.message, 'error'); }
+    };
     principal().querySelectorAll('a[data-f]').forEach(a => a.onclick = async (e) => {
       e.preventDefault();
       const caja = a.parentElement.querySelector('.texto-bloque');

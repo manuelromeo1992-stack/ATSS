@@ -20,7 +20,16 @@ export function construirLineas(items, pagina) {
   filas.sort((a, b) => b.y - a.y); // pdf.js: y crece hacia arriba
   return filas.map(f => {
     f.items.sort((a, b) => a.x - b.x);
-    const texto = limpiar(f.items.map(i => i.str).join(' '));
+    let unido = '';
+    f.items.forEach((it, i) => {
+      if (i === 0) { unido = it.str; return; }
+      const prev = f.items[i - 1];
+      // Con anchura conocida, solo hay espacio si hay hueco visible; si no, se separa como antes.
+      const hueco = prev.ancho ? it.x - (prev.x + prev.ancho) : Infinity;
+      const espacio = /\s$/.test(unido) || /^\s/.test(it.str) || hueco > (it.tam || 10) * 0.18;
+      unido += (espacio ? ' ' : '') + it.str;
+    });
+    const texto = limpiar(unido);
     const tam = Math.max(...f.items.map(i => i.tam || 0));
     const letras = f.items.reduce((n, i) => n + i.str.length, 0);
     const negritas = f.items.filter(i => /bold|black|heavy|negrita/i.test(i.fuente || '')).reduce((n, i) => n + i.str.length, 0);
@@ -59,9 +68,13 @@ function mediana(nums) {
 }
 
 // Decide si una línea es un título de apartado. Devuelve { codigo, titulo } o null.
+// Filas de tablas: viñetas, importes, matrices de valoración, columnas de letras o cantidades.
+const RE_TABLA = /[•€]|\d+,\d{2}\b|\b(MUY )?(BAJA|MEDIA|ALTA)\s+(POCO |MUY |EXTREMADAMENTE )?DAÑINA\b|\b(TRIVIAL|TOLERABLE|MODERADO|IMPORTANTE|INTOLERABLE)$|\b(Propio|Alquilad[oa]s?|Subcontratad[oa]s?|Subcontratas)\b/;
+
 export function esTitulo(l, tamCuerpo) {
   const t = l.texto;
   if (t.length > 160 || t.length < 3) return null;
+  if (RE_TABLA.test(t)) return null;
   const grande = l.tam >= tamCuerpo * 1.12;
   const destacado = grande || l.negrita;
   const sinPuntoFinal = !/[.;,:]$/.test(t) || /:$/.test(t) && t.length < 70;
@@ -69,20 +82,21 @@ export function esTitulo(l, tamCuerpo) {
   if (m) {
     const niveles = m[1].split('.').length;
     const [primero] = m[1].split('.').map(Number);
-    if (primero === 0 || primero > 40) return null;
+    if (primero === 0 || primero > 40 || /^0/.test(m[1])) return null; // '02 Camión grúa' es una cantidad
     const titulo = m[2].replace(/[.:]$/, '').trim();
     if (!/^[A-ZÁÉÍÓÚÑ¿(]/.test(titulo)) return null; // los títulos empiezan en mayúscula
     // Un nivel ('1. Utilizar eslingas…') suele ser una lista: exige estilo o que sea corto y sin punto final.
     if (niveles === 1 && !(destacado || (t.length <= 70 && sinPuntoFinal))) return null;
     if (niveles >= 2 && !(destacado || t.length <= 110 && sinPuntoFinal)) return null;
-    return { codigo: m[1], titulo };
+    return { codigo: m[1], titulo, niveles, mayusculas: titulo === titulo.toUpperCase(), destacado, palabras: titulo.split(/\s+/).length };
   }
   const r = t.match(RE_ROTULO);
   if (r && (destacado || t === t.toUpperCase()) && t.length <= 110) {
     return { codigo: `${r[1].charAt(0).toUpperCase()}${r[1].slice(1).toLowerCase()} ${r[2].toUpperCase()}`, titulo: (r[3] || '').replace(/[.:]$/, '').trim() || limpiar(t) };
   }
   // Sin número: solo si destaca claramente y parece un rótulo (mayúsculas o letra mayor, corto).
-  if ((grande || (l.negrita && t === t.toUpperCase())) && t.length <= 90 && sinPuntoFinal && /[A-ZÁÉÍÓÚÑ]/.test(t[0]) && t.split(' ').length <= 12) {
+  const rotulo = grande || (l.negrita && (t === t.toUpperCase() || (!/:$/.test(t) && t.split(' ').length <= 8)));
+  if (rotulo && t.length <= 90 && sinPuntoFinal && !/:$/.test(t) && /[A-ZÁÉÍÓÚÑ]/.test(t[0]) && t.split(' ').length <= 12) {
     return { codigo: null, titulo: t.replace(/[.:]$/, '') };
   }
   return null;
@@ -121,11 +135,25 @@ export function analizarDocumento(paginasEntrada, { excluir = new Set() } = {}) 
   const tamCuerpo = mediana(util.flatMap(p => p.lineas.map(l => l.tam)).filter(Boolean)) || 10;
 
   const apartados = [];
+  let ultimoPrimerNivel = 0;
+  const aceptar = (t) => {
+    if (!t.codigo || t.niveles !== 1) {
+      if (t.codigo && t.niveles > 1) ultimoPrimerNivel = Math.max(ultimoPrimerNivel, Number(t.codigo.split('.')[0]));
+      return true;
+    }
+    const n = Number(t.codigo);
+    // Un capítulo nuevo sigue al anterior (o es el primero) y parece un título, no una fila numerada.
+    // Con estilo de título (mayúsculas o letra destacada) basta con avanzar; si no, tiene que ser el siguiente.
+    const fuerte = t.mayusculas || t.destacado;
+    const ok = fuerte ? n > ultimoPrimerNivel : (ultimoPrimerNivel === 0 ? n <= 2 : n === ultimoPrimerNivel + 1) && t.palabras <= 6;
+    if (ok) ultimoPrimerNivel = n;
+    return ok;
+  };
   let actual = { codigo: null, titulo: 'Inicio del documento', pagina_inicio: util[0]?.numero || 1, pagina_fin: util[0]?.numero || 1, lineas: [] };
   for (const p of util) {
     for (const l of p.lineas) {
       const t = esTitulo(l, tamCuerpo);
-      if (t) {
+      if (t && aceptar(t)) {
         if (actual.lineas.length || actual.codigo) apartados.push(actual);
         actual = { ...t, pagina_inicio: p.numero, pagina_fin: p.numero, lineas: [] };
       } else {

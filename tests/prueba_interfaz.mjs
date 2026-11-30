@@ -196,6 +196,18 @@ await pagina.locator('li[data-medida] .guardar-asig').first().click();
 await pagina.waitForFunction(() => /Apartado asignado/.test(document.querySelector('#aviso').textContent));
 esperar(esperado && s.prepare('SELECT cita_corta FROM apartado_pss_medida').get()?.cita_corta === esperado[1], 'asignación guardada');
 
+// Eliminar el documento.
+await pagina.click('nav a[href="#obras"]');
+await pagina.waitForSelector('#nueva-obra');
+await pagina.click('.lista-medidas a');
+await pagina.waitForSelector('a[href^="#documento-"]');
+await pagina.click('a[href^="#documento-"]');
+await pagina.waitForSelector('#eliminar-doc');
+pagina.once('dialog', d => d.accept());
+await pagina.click('#eliminar-doc');
+await pagina.waitForFunction(() => /Documento eliminado/.test(document.querySelector('#aviso').textContent));
+esperar(s.prepare('SELECT count(*) n FROM documento_obra').get().n === 0 && s.prepare('SELECT count(*) n FROM apartado_pss_medida').get().n === 0, 'documento y asignaciones eliminados');
+
 esperar(errores.length === 0, 'errores de página: ' + errores.join(' | '));
 await navegador.close(); servidor.close();
 console.log(fallos.length ? 'FALLOS:\n- ' + fallos.join('\n- ') : 'Interfaz: todo correcto');

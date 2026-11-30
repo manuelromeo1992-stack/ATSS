@@ -54,5 +54,25 @@ esperar(esTitulo({ texto: '7.2.1 Trabajos en proximidad de líneas', tam: 10, ne
 esperar(citaApartado({ apartado_titulo: 'Procedimiento de estrobado e izado' }) === 'Procedimiento de estrobado e izado PSS', 'cita del apartado');
 esperar(unirParrafos(['- Uso de casco', '- Uso de guantes']) === '- Uso de casco\n- Uso de guantes', 'viñetas en líneas separadas');
 
+// Casos sacados del diagnóstico de un PSS real (L400 kV), con su estructura.
+const real = [
+  pagina(1, [['1 MEMORIA', 10], ['1.5 Operarios y Oficios', 10], ['Personal previsto en obra.', 10],
+    ['1.6 Maquinaria y medios auxiliares', 10], ['02 Camión grúa Propio o D', 10], ['01 Máquina retroexcavadora Subcontratado F', 10], ['06 Vehículos todo terreno para transporte de Alquilados A,B,C', 10]]),
+  pagina(2, [['2 ANÁLISIS DE RIESGOS Y MEDIDAS PREVENTIVAS', 10], ['2.3 Riesgos generales', 10], ['1 Caída a distinto nivel: • Señalización de la zona de trabajo', 10],
+    ['3 Caída de objetos • Evitar coincidencia de trabajos en distintas', 10], ['2.4 Valoración de los riesgos', 10], ['7 Vuelco de grúa BAJA DAÑINA TOLERABLE', 10],
+    ['9 Cortes BAJA POCO DAÑINA TRIVIAL', 10], ['32 Caídas del conductor al subir el volquete BAJA DAÑINA TOLERABLE', 10]]),
+  pagina(3, [['3 PLIEGO DE CONDICIONES', 10], ['3.1 Disposiciones reglamentarias', 10], ['Normativa aplicable.', 10], ['5 PRESUPUESTO', 10],
+    ['1 Casco de protección con barboquejo 8,00 338,40 €', 10], ['2 Gafas de protección antiimpactos 12,00', 10], ['2 Reconocimientos médicos 1,00', 10], ['6 ANEXO', 10], ['6.5 Funciones del Recurso Preventivo', 10], ['Vigilar el cumplimiento.', 10]]),
+];
+const cods = analizarDocumento(real).apartados.map(a => a.codigo);
+esperar(JSON.stringify(cods) === JSON.stringify(['1', '1.5', '1.6', '2', '2.3', '2.4', '3', '3.1', '5', '6', '6.5']), 'PSS real: ' + JSON.stringify(cods));
+
+// Palabras partidas en trozos por pdf.js: con la anchura de cada trozo no se separan.
+const partidas = construirLineas([
+  { str: 'O', x: 50, y: 700, tam: 10, ancho: 7 }, { str: 'perarios y Oficios', x: 57.2, y: 700, tam: 10, ancho: 80 },
+  { str: 'R', x: 50, y: 680, tam: 10, ancho: 6 }, { str: 'ecurso', x: 56.1, y: 680, tam: 10, ancho: 30 }, { str: 'P', x: 89, y: 680, tam: 10, ancho: 6 }, { str: 'reventivo', x: 95.2, y: 680, tam: 10, ancho: 40 },
+], 1).map(l => l.texto);
+esperar(partidas[0] === 'Operarios y Oficios' && partidas[1] === 'Recurso Preventivo', 'une trozos de palabra: ' + JSON.stringify(partidas));
+
 console.log(fallos.length ? 'FALLOS:\n- ' + fallos.join('\n- ') : 'Análisis de PSS: todo correcto');
 process.exit(fallos.length ? 1 : 0);

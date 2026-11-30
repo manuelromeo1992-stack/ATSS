@@ -38,10 +38,18 @@ export async function leerPdf(bytes, { ocr = false, progreso = () => {} } = {}) 
     progreso(`Leyendo página ${n} de ${pdf.numPages}…`);
     const pag = await pdf.getPage(n);
     const contenido = await pag.getTextContent();
+    // El nombre real de la fuente (p. ej. 'Calibri-Bold') solo está disponible tras leer los operadores.
+    const nombres = new Map();
+    try {
+      await pag.getOperatorList();
+      for (const fn of new Set(contenido.items.map(i => i.fontName))) {
+        try { const f = pag.commonObjs.get(fn); nombres.set(fn, (f?.name || '') + ' ' + (f?.bold ? 'bold' : '')); } catch { /* fuente sin datos */ }
+      }
+    } catch { /* sin negrita: se usa solo el tamaño */ }
     const items = contenido.items.map(it => ({
-      str: it.str, x: it.transform[4], y: it.transform[5],
+      str: it.str, x: it.transform[4], y: it.transform[5], ancho: it.width,
       tam: Math.hypot(it.transform[2], it.transform[3]) || it.height || 10,
-      fuente: (contenido.styles?.[it.fontName]?.fontFamily || '') + ' ' + (it.fontName || ''),
+      fuente: (nombres.get(it.fontName) || '') + ' ' + (contenido.styles?.[it.fontName]?.fontFamily || ''),
     }));
     let lineas = construirLineas(items, n);
     const letras = lineas.reduce((s, l) => s + l.texto.length, 0);
