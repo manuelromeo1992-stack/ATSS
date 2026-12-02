@@ -6,6 +6,7 @@ import { cargarNorma } from './cargar-norma.js';
 import { calcularPropuestas } from './proponer.js';
 import * as copia from './copia.js';
 import { crearVistasObras } from './obras.js';
+import { crearVistasVisitas } from './visitas.js';
 
 const db = new BaseDatos();
 const $ = (sel) => document.querySelector(sel);
@@ -387,6 +388,8 @@ async function vistaCopia() {
   $('#restaurar').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f || !confirm('Se sustituirán todos los datos actuales por los de la copia. ¿Continuar?')) return;
+    const sinExportar = await db.all("SELECT fecha FROM visita WHERE estado <> 'emitida' AND exportada_en IS NULL");
+    if (sinExportar.length && !confirm(`Hay ${sinExportar.length} visitas en este equipo sin exportar (${sinExportar.map(v => v.fecha).join(', ')}). Si restauras, se perderán. ¿Continuar de todos modos?`)) return;
     const bytes = await f.arrayBuffer();
     const cifrada = f.name.endsWith('.atss');
     const password = cifrada ? prompt('Contraseña con la que se hizo esa copia:') : undefined;
@@ -434,15 +437,17 @@ async function pintarEstadoCopia() {
 
 // ------------------------------------------------------------------ Arranque
 
-const obras = crearVistasObras({ db, $, esc, aviso, principal });
+const visitas = crearVistasVisitas({ db, $, esc, aviso, principal });
+const obras = crearVistasObras({ db, $, esc, aviso, principal, visitas });
 const vistas = {
   normas: vistaNormas, catalogo: () => vistaCatalogo(), copia: vistaCopia,
   obras: obras.vistaObras, obra: (id) => obras.vistaObra(id), documento: (id) => obras.vistaDocumento(id), asignar: (id) => obras.vistaAsignacion(id),
+  visita: (id) => visitas.vistaVisita(id), acta: (id) => visitas.vistaActa(id),
 };
 
 async function navegar() {
   const [vista, param] = (location.hash.slice(1) || 'obras').split('-');
-  const seccion = ['obra', 'documento', 'asignar'].includes(vista) ? 'obras' : vista;
+  const seccion = ['obra', 'documento', 'asignar', 'visita', 'acta'].includes(vista) ? 'obras' : vista;
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('activo', a.getAttribute('href') === '#' + seccion));
   aviso('');
   try { await (vistas[vista] || obras.vistaObras)(param ? Number(param) : undefined); } catch (e) { aviso(e.message, 'error'); }
@@ -473,7 +478,21 @@ function pantallaCrear(estado) {
         <input type="password" name="p1" placeholder="Contraseña" autocomplete="new-password">
         <input type="password" name="p2" placeholder="Repite la contraseña" autocomplete="new-password">
         <button class="principal">Cifrar y continuar</button>
-      </form>`);
+      </form>
+      ${estado === 'nuevo' ? `<hr><p><b>¿Ya usas la app en el portátil?</b> En el móvil o en otro equipo, empieza desde una copia (.atss) con tu contraseña de siempre.</p>
+      <form id="f-desde-copia">
+        <input type="file" name="copia" accept=".atss" required>
+        <input type="password" name="p" placeholder="Contraseña de la copia" autocomplete="current-password">
+        <button>Restaurar copia</button>
+      </form>` : ''}`);
+    $('#f-desde-copia')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target.copia.files[0];
+      if (!f) return;
+      errorSeguridad('Abriendo la copia…');
+      try { await db.crearDesdeCopia(await f.arrayBuffer(), e.target.p.value); resolve(); }
+      catch (err) { errorSeguridad(err.esClave ? 'Contraseña incorrecta para esa copia.' : err.message); }
+    });
     $('#f-crear').onsubmit = async (e) => {
       e.preventDefault();
       const { p1, p2 } = e.target;

@@ -6,7 +6,7 @@
 export const SQLITE_URL = 'https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.49.2-build1/sqlite-wasm/jswasm/sqlite3.mjs';
 
 // Versión del esquema. Si cambia, la app aplica las migraciones pendientes.
-export const VERSION_ESQUEMA = 2;
+export const VERSION_ESQUEMA = 3;
 
 // Lectura de PDF (pdf.js) y reconocimiento de texto en páginas escaneadas (Tesseract.js).
 // Se descargan solo al cargar el primer documento y el service worker los guarda.

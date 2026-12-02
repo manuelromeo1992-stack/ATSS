@@ -33,6 +33,8 @@ export class BaseDatos {
   async cambiarPassword(n) { clave = n; return true; }
   async bloquear() { abierta = false; return true; }
   async guardar() { return true; }
+  async cifrar(b) { return b; }
+  async descifrar(b) { return new Uint8Array(b); }
   async prepararEsquema() { return 'existente'; }
   all(q, b = []) { if (!abierta) return Promise.reject(new Error('La app está bloqueada')); return window.__all(q, b); }
   run(q, b = []) { return window.__run(q, b); }
@@ -67,7 +69,8 @@ const servidor = http.createServer((req, res) => {
 }).listen(0);
 
 const navegador = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-const pagina = await navegador.newPage();
+const contexto = await navegador.newContext({ acceptDownloads: true });
+const pagina = await contexto.newPage();
 const errores = [];
 pagina.on('pageerror', e => errores.push(e.message));
 await pagina.exposeFunction('__all', async (q, b) => { try { return { ok: await db.all(q, b) }; } catch (e) { return { error: e.message }; } });
@@ -207,6 +210,74 @@ pagina.once('dialog', d => d.accept());
 await pagina.click('#eliminar-doc');
 await pagina.waitForFunction(() => /Documento eliminado/.test(document.querySelector('#aviso').textContent));
 esperar(s.prepare('SELECT count(*) n FROM documento_obra').get().n === 0 && s.prepare('SELECT count(*) n FROM apartado_pss_medida').get().n === 0, 'documento y asignaciones eliminados');
+
+// --- Bloque 4: visita en campo, exportación, importación y acta
+// Medida activa para izados, con su apartado del PSS asignado en la obra.
+const mIza = s.prepare("SELECT id FROM medida WHERE codigo = 'MED-IZA-003'").get().id;
+s.prepare('DELETE FROM fuente_medida WHERE medida_id = ? AND orden > 1').run(mIza);
+s.prepare("UPDATE fuente_medida SET cita_literal = 'deberán protegerse con barandillas', verificada = 1, bloque_norma_id = (SELECT id FROM bloque_norma WHERE codigo = 'anexo IV.C.3' AND vigente_hasta IS NULL LIMIT 1) WHERE medida_id = ?").run(mIza);
+s.prepare("UPDATE medida SET estado = 'activa' WHERE id = ?").run(mIza);
+const obraId = s.prepare('SELECT id FROM obra').get().id;
+s.prepare("INSERT INTO apartado_pss_medida (obra_id, medida_id, fragmento_id, cita_corta) VALUES (?, ?, NULL, 'Procedimiento de estrobado e izado PSS')").run(obraId, mIza);
+
+await pagina.waitForSelector('#nueva-visita', { state: 'attached' });
+await pagina.click('#nueva-visita');
+await pagina.waitForSelector('#nueva-actividad');
+const actIza = s.prepare("SELECT id FROM valor_faceta WHERE codigo = 'ACT-IZA-CAMGRUA'").get().id;
+await pagina.selectOption('#nueva-actividad [name=actividad]', String(actIza));
+esperar((await pagina.inputValue('#nueva-actividad [name=titulo]')) === 'Izado con camión grúa', 'título por defecto de la actividad');
+await pagina.fill('#nueva-actividad [name=empresa]', 'Tecuni');
+await pagina.click('#nueva-actividad button');
+await pagina.waitForSelector('li[data-actividad] .medidas-visita li');
+const mvTexto = s.prepare('SELECT texto_final FROM medida_visita').get()?.texto_final || '';
+esperar(mvTexto.startsWith('Balizar y delimitar la zona de izado') && mvTexto.includes('Anexo IV, Parte C, 3 R.D. 1627/1997.') && mvTexto.endsWith('Procedimiento de estrobado e izado PSS.'), 'texto de la medida en formato acta: ' + mvTexto);
+await pagina.fill('li[data-actividad] .medida-propia', 'Revisar el estado del gancho de la grúa');
+await pagina.click('li[data-actividad] .anadir-medida');
+await pagina.waitForFunction(() => document.querySelectorAll('li[data-actividad] .medidas-visita li').length === 2);
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+await pagina.setInputFiles('li[data-actividad] .fotos-actividad', { name: 'foto.png', mimeType: 'image/png', buffer: png });
+await pagina.waitForSelector('li[data-actividad] .miniatura img');
+await pagina.click('li[data-actividad] .ver-pss');
+await pagina.waitForSelector('li[data-actividad] .pss-sugerido:not([hidden])');
+await pagina.locator('.anadir-doc').first().click();
+await pagina.waitForSelector('li[data-comprobacion] textarea');
+await pagina.fill('#nueva-recomendacion [name=empresa]', 'Tecuni');
+await pagina.fill('#nueva-recomendacion [name=texto]', 'Mantener el cabrestante alejado de la vertical del izado.');
+await pagina.click('#nueva-recomendacion button');
+await pagina.waitForSelector('li[data-recomendacion]');
+esperar(s.prepare('SELECT count(*) n FROM foto_contenido').get().n === 1, 'foto guardada en la base');
+
+// Exportar (descarga) y volver a importar: sustituye la misma visita, no la duplica.
+const [descarga] = await Promise.all([pagina.waitForEvent('download'), pagina.click('#exportar-visita')]);
+esperar(descarga.suggestedFilename().endsWith('.atssv'), 'archivo de visita: ' + descarga.suggestedFilename());
+const ruta = await descarga.path();
+esperar(s.prepare('SELECT exportada_en FROM visita').get().exportada_en, 'visita marcada como exportada');
+await pagina.click('nav a[href="#obras"]');
+await pagina.click('.lista-medidas a');
+await pagina.waitForSelector('#importar-visita', { state: 'attached' });
+await pagina.setInputFiles('#importar-visita', ruta);
+await pagina.waitForSelector('table.acta');
+esperar(s.prepare('SELECT count(*) n FROM visita').get().n === 1, 'importar la misma visita la sustituye');
+esperar(s.prepare('SELECT count(*) n FROM medida_visita').get().n === 2 && s.prepare('SELECT count(*) n FROM foto_contenido').get().n === 1, 'la visita importada conserva medidas y foto');
+
+// Acta: copiar y emitir.
+await contexto.grantPermissions(['clipboard-read', 'clipboard-write']);
+const tablaActa = await pagina.textContent('table.acta');
+esperar(tablaActa.includes('Procedimiento de estrobado e izado PSS.') && tablaActa.includes('Revisar el estado del gancho de la grúa.'), 'el acta muestra las medidas');
+await pagina.locator('table.acta .copiar').nth(2).click();
+const copiado = await pagina.evaluate(() => navigator.clipboard.readText());
+esperar(copiado.split('\n').length === 2 && copiado.includes('Procedimiento de estrobado e izado PSS.'), 'copia la casilla de medidas: ' + copiado);
+esperar((await pagina.textContent('main')).includes('A1-Izado con camión grúa-1.jpg'), 'nombre de la foto en el acta');
+await pagina.click('#emitir');
+await pagina.waitForFunction(() => /Acta emitida/.test(document.querySelector('#aviso').textContent));
+const acta = s.prepare('SELECT * FROM acta_preparada').get();
+esperar(acta && acta.emitida_en && JSON.parse(acta.versiones_usadas).bloques.length >= 1 && s.prepare('SELECT estado FROM visita').get().estado === 'emitida', 'acta emitida con versiones');
+// Una visita emitida no se sobrescribe al importar.
+await pagina.click('nav a[href="#obras"]');
+await pagina.click('.lista-medidas a');
+await pagina.waitForSelector('#importar-visita', { state: 'attached' });
+await pagina.setInputFiles('#importar-visita', ruta);
+await pagina.waitForFunction(() => /ya está emitida/.test(document.querySelector('#aviso').textContent));
 
 esperar(errores.length === 0, 'errores de página: ' + errores.join(' | '));
 await navegador.close(); servidor.close();

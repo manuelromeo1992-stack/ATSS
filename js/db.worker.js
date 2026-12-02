@@ -122,6 +122,30 @@ const acciones = {
     return { codigo: llave.codigo, migrada: !!bytes };
   },
 
+  // Móvil u otro equipo: empieza desde una copia cifrada del portátil, con la misma contraseña y las mismas claves.
+  async crearDesdeCopia({ bytes, password }) {
+    const datos = new Uint8Array(bytes);
+    const { cabecera } = cif.leerCabecera(datos);
+    const abierta = await cif.abrirLlavero(cabecera, { password });
+    const plano = await cif.descifrarContenedor(abierta.clave, datos);
+    const nueva = abrirEnMemoria(plano);
+    nueva.selectValue('SELECT count(*) FROM norma'); // comprueba que es una base de ATSS
+    if (db) db.close();
+    db = nueva;
+    llave = { cabecera, ...abierta };
+    await guardarYa();
+    if (pool && (await legadoExiste())) await pool.wipeFiles();
+    return true;
+  },
+
+  // Cifra o descifra un archivo de intercambio (visitas) con la clave de los datos.
+  async cifrar({ bytes }) { exigirDesbloqueo(); return cif.cifrarContenedor(llave.clave, llave.cabecera, new Uint8Array(bytes)); },
+  async descifrar({ bytes }) {
+    exigirDesbloqueo();
+    try { return await cif.descifrarContenedor(llave.clave, new Uint8Array(bytes)); }
+    catch { throw new Error('Este archivo no se ha cifrado con los datos de este equipo. El móvil tiene que haberse preparado con una copia de este portátil.'); }
+  },
+
   async desbloquear({ password, codigo }) {
     const bytes = await leerArchivo();
     if (!bytes) throw new Error('No hay datos cifrados en este navegador');

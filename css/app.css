@@ -66,3 +66,23 @@ body.bloqueada main, body.bloqueada nav { visibility: hidden; }
 .panel { background: #fff; border: 2px solid var(--acento); border-radius: 8px; padding: 12px 16px; margin: 14px 0; }
 .lista-apartados { white-space: pre-wrap; background: #fbfbfc; border: 1px solid var(--linea); padding: 8px 12px; max-height: 420px; overflow: auto; font-size: .85rem; }
 select { font: inherit; padding: 4px; max-width: 100%; }
+.fila { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.medidas-visita { padding-left: 18px; margin: 6px 0; }
+.medidas-visita li { margin: 4px 0; }
+.medidas-visita button, .miniatura button { font-size: .75rem; padding: 0 6px; margin-left: 4px; }
+.fotos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.miniatura { position: relative; }
+.miniatura img { width: 96px; height: 72px; object-fit: cover; border-radius: 4px; border: 1px solid var(--linea); }
+.miniatura button { position: absolute; top: 2px; right: 2px; background: #fff; }
+.tabla.acta td { vertical-align: top; }
+.medida-acta { margin-bottom: 6px; }
+textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 6px; border: 1px solid var(--linea); border-radius: 4px; }
+details summary { cursor: pointer; margin: 4px 0; }
+@media (max-width: 700px) {
+  main { padding: 10px 10px 60px; }
+  header { padding: 10px 12px; }
+  nav a { margin-right: 12px; }
+  button, .boton { padding: 8px 12px; font-size: 1rem; }
+  .formulario select, .formulario input, .formulario textarea { width: 100%; }
+  .tabla th, .tabla td { padding: 6px 4px; font-size: .9rem; }
+}

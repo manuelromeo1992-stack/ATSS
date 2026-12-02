@@ -293,7 +293,8 @@ CREATE TABLE visita (
     meteorologia    TEXT,
     estado          TEXT NOT NULL DEFAULT 'abierta' CHECK (estado IN ('abierta','cerrada','emitida')),
     uuid            TEXT NOT NULL UNIQUE,     -- para el intercambio por archivo entre móvil y portátil
-    creada_en       TEXT NOT NULL DEFAULT (datetime('now'))
+    creada_en       TEXT NOT NULL DEFAULT (datetime('now')),
+    exportada_en    TEXT                      -- última exportación desde el móvil
 );
 
 CREATE TABLE actividad_observada (
@@ -347,6 +348,13 @@ CREATE TABLE foto (
     tomada_en       TEXT NOT NULL,
     comentario      TEXT,
     CHECK ( (actividad_observada_id IS NOT NULL) + (comprobacion_id IS NOT NULL) + (recomendacion_id IS NOT NULL) <= 1 )
+);
+
+-- Imagen de cada foto, reducida, dentro de la base cifrada.
+CREATE TABLE foto_contenido (
+    foto_id         INTEGER PRIMARY KEY REFERENCES foto(id) ON DELETE CASCADE,
+    tipo            TEXT NOT NULL,            -- 'image/jpeg'
+    datos           BLOB NOT NULL
 );
 
 CREATE TABLE acta_preparada (

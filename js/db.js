@@ -6,6 +6,11 @@ import { VERSION_ESQUEMA } from './config.js';
 export const MIGRACIONES = {
   2: `ALTER TABLE bloque_norma ADD COLUMN modificada_por TEXT;
       ALTER TABLE bloque_norma ADD COLUMN modificada_por_cita TEXT;`,
+  3: `ALTER TABLE visita ADD COLUMN exportada_en TEXT;
+      CREATE TABLE foto_contenido (
+        foto_id INTEGER PRIMARY KEY REFERENCES foto(id) ON DELETE CASCADE,
+        tipo TEXT NOT NULL,
+        datos BLOB NOT NULL);`,
 };
 
 export class BaseDatos {
@@ -37,6 +42,9 @@ export class BaseDatos {
   verificar(password) { return this.llamar('verificar', { password }); }
   cambiarPassword(nueva) { return this.llamar('cambiarPassword', { nueva }); }
   bloquear() { return this.llamar('bloquear'); }
+  crearDesdeCopia(bytes, password) { return this.llamar('crearDesdeCopia', { bytes, password }, [bytes]); }
+  cifrar(bytes) { return this.llamar('cifrar', { bytes }, [bytes.buffer]); }
+  descifrar(bytes) { return this.llamar('descifrar', { bytes }, [bytes.buffer]); }
   guardar() { return this.llamar('guardar'); }
   all(sql, bind = []) { return this.llamar('all', { sql, bind }); }
   run(sql, bind = []) { return this.llamar('run', { sql, bind }); }

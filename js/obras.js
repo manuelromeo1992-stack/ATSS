@@ -8,7 +8,7 @@ import { ordenarApartados } from './proponer.js';
 const TIPOS_DOC = { PSS: 'PSS', modificacion_PSS: 'Modificación del PSS', procedimiento: 'Procedimiento', evaluacion: 'Evaluación de riesgos', plan_emergencia: 'Plan de emergencia', otro: 'Otro' };
 const hoy = () => new Date().toISOString().slice(0, 10);
 
-export function crearVistasObras({ db, $, esc, aviso, principal }) {
+export function crearVistasObras({ db, $, esc, aviso, principal, visitas }) {
 
   async function vistaObras() {
     const obras = await db.all(`SELECT o.id, o.nombre, o.ubicacion, o.promotor, o.activa, v.nombre AS tipo,
@@ -55,6 +55,7 @@ export function crearVistasObras({ db, $, esc, aviso, principal }) {
       <p><a href="#obras">← Obras</a></p>
       <h2>${esc(obra.nombre)}</h2>
       <p class="nota">${esc([obra.ubicacion, obra.promotor, obra.tipo].filter(Boolean).join(' · '))}</p>
+      ${visitas ? await visitas.seccionObra(id) : ''}
       <h3>Documentos</h3>
       <table class="tabla"><thead><tr><th>Documento</th><th>Aprobación</th><th>Vigencia</th><th>Apartados</th><th></th></tr></thead><tbody>
       ${docs.map(d => `<tr>
@@ -82,6 +83,7 @@ export function crearVistasObras({ db, $, esc, aviso, principal }) {
       <h3>Apartados del PSS en las medidas</h3>
       <p>${asignadas} medidas tienen ya asignado su apartado del PSS en esta obra.
         <a href="#asignar-${id}"><button>Asignar apartados del PSS a las medidas</button></a></p>`;
+    if (visitas) visitas.conectarSeccionObra(id);
     $('#buscar-pss').onsubmit = (e) => { e.preventDefault(); vistaObra(id, e.target.q.value.trim()).catch(err => aviso('Búsqueda no válida: ' + err.message, 'error')); };
     $('#cargar-doc').onsubmit = (e) => { e.preventDefault(); analizar(id, e.target); };
   }
