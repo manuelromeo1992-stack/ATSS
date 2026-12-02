@@ -89,5 +89,14 @@ esperar(exc && exc.codigo === '2.5' && exc.subapartado && exc.texto.includes('No
 esperar(r2b.find(a => a.codigo === '2.6.4')?.texto.includes('doble aislamiento'), '2.6.4 conserva su contenido');
 esperar(r2b.find(a => a.codigo === '2.3')?.texto.includes('trabajos superpuestos'), 'la tabla de riesgos queda dentro de 2.3');
 
+// Tercera ronda: cabeceras del presupuesto y título partido en dos líneas.
+const ronda3 = [
+  pagina(1, [['5 PRESUPUESTO', 10], ['Material de asignación personal', 10, true], ['Dotación Total', 10, true], ['Nº de Precio Coste', 10, true], ['Casco 8 42,30', 10],
+    ['6 ANEXO', 10], ['6.16 Plan de Actuación ante el riesgo de golpe de calor', 10], ['PLAN DE ACTUACIÓN ANTE EL RIESGO DE', 12, true], ['GOLPE DE CALOR', 12, true], ['Hidratación frecuente.', 10]]),
+];
+const t3 = analizarDocumento(ronda3).apartados.map(a => a.titulo);
+esperar(!t3.some(t => /Precio|Dotación/.test(t)), 'sin cabeceras del presupuesto: ' + JSON.stringify(t3));
+esperar(t3.includes('PLAN DE ACTUACIÓN ANTE EL RIESGO DE GOLPE DE CALOR') && !t3.includes('GOLPE DE CALOR'), 'une el título partido: ' + JSON.stringify(t3));
+
 console.log(fallos.length ? 'FALLOS:\n- ' + fallos.join('\n- ') : 'Análisis de PSS: todo correcto');
 process.exit(fallos.length ? 1 : 0);

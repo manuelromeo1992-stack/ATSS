@@ -126,7 +126,7 @@ export function revisarDatosPersonales(lineas) {
 // Subtítulos genéricos: forman parte del apartado en el que están, no son apartados propios.
 const GENERICOS = /^(medidas (preventivas|de prevenci[oó]n)( espec[ií]ficas| generales)?|recomendaciones( generales)?|normas( generales| de seguridad)?|riesgos( previsibles| asociados)?|epis?( obligatorios)?|equipos de protecci[oó]n( individual)?|protecciones (colectivas|individuales|personales)|observaciones|procedimiento|descripci[oó]n|durante la ejecuci[oó]n del trabajo)$/i;
 // Cabeceras de columnas de tablas.
-const COLUMNAS = /\b(TEL[EÉ]FONO|HORARIO|DIRECCI[OÓ]N|UNIDADES|UDAD|CANTIDAD|FRECUENCIA|CONCEPTO|PROBABILIDAD|CONSECUENCIA)\b/i;
+const COLUMNAS = /\b(TEL[EÉ]FONO|HORARIO|DIRECCI[OÓ]N|UNIDADES|UDAD|CANTIDAD|FRECUENCIA|CONCEPTO|PROBABILIDAD|CONSECUENCIA|PRECIO|COSTE|DOTACI[OÓ]N)\b|^(total|n[ºo°]\.?( de)?)$|^n[ºo°]\s/i;
 
 // Analiza el documento completo.
 // paginas: [{ numero, lineas: [...] , escaneada }]
@@ -168,6 +168,12 @@ export function analizarDocumento(paginasEntrada, { excluir = new Set() } = {}) 
   for (const p of util) {
     for (const l of p.lineas) {
       const t = esTitulo(l, tamCuerpo);
+      // Título partido en dos líneas: 'PLAN DE ACTUACIÓN ANTE EL RIESGO DE' + 'GOLPE DE CALOR'.
+      if (t && !t.codigo && actual.subapartado && !actual.lineas.length && actual.pagina_inicio === p.numero &&
+          /\b(de|del|la|las|el|los|y|e|en|a|al|ante|para|por|con|sobre)$/i.test(actual.titulo) && rotuloValido(t)) {
+        actual.titulo = actual.titulo + ' ' + t.titulo;
+        continue;
+      }
       if (t && aceptar(t)) {
         if (actual.lineas.length || actual.codigo) apartados.push(actual);
         // Una actividad sin número hereda el número del apartado en el que está (2.5 › Excavación).
